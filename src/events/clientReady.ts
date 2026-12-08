@@ -1,0 +1,70 @@
+import { Events } from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
+import { buildDefaultShopItems, KNOWN_GUILD_DEFAULTS } from '../config/shopCatalog.js';
+import type { BotEvent } from '../types/command.js';
+import { logger } from '../utils/logger.js';
+import { rescheduleGuildNumberGuess } from '../utils/numberGuessDispatcher.js';
+import { buildRoomInfoGuideCard } from '../utils/roomUi.js';
+import { syncPublicShopMessage } from '../utils/shopShowcase.js';
+
+export const clientReadyEvent: BotEvent<Events.ClientReady> = {
+  name: Events.ClientReady,
+  once: true,
+  async execute(readyClient) {
+    const client = readyClient as VisoClient;
+    logger.info(
+      {
+        tag: readyClient.user.tag,
+        id: readyClient.user.id,
+        guilds: readyClient.guilds.cache.size,
+      },
+      'VisoBot is online and ready',
+    );
+
+    for (const guild of client.guilds.cache.values()) {
+      await client.shop.seedDefaultItems(buildDefaultShopItems(guild.id));
+      if (guild.id === KNOWN_GUILD_DEFAULTS.guildId) {
+        const current = await client.engagement.getGuildSettings(guild.id);
+        const patch: { mainChatChannelId?: string; shopChannelId?: string } = {};
+        if (!current.mainChatChannelId) {
+          patch.mainChatChannelId = KNOWN_GUILD_DEFAULTS.mainChatChannelId;
+        }
+        if (!current.shopChannelId) {
+          patch.shopChannelId = KNOWN_GUILD_DEFAULTS.shopChannelId;
+        }
+        if (Object.keys(patch).length > 0) {
+          await client.engagement.updateGuildSettings(guild.id, patch);
+        }
+      }
+    }
+
+    await client.rooms.syncRoomsOnStartup(client);
+    await client.shop.syncPurchasesOnStartup(client);
+
+    for (const settings of await client.engagement.getAllGuildSettings()) {
+      await rescheduleGuildNumberGuess(client, settings.guildId);
+
+      if (settings.shopChannelId) {
+        await syncPublicShopMessage(client, settings.guildId);
+      }
+
+      if (settings.roomInfoChannelId && settings.roomInfoMessageId) {
+        try {
+          const guild = await client.guilds.fetch(settings.guildId).catch(() => null);
+          if (!guild) continue;
+          const channel = await guild.channels.fetch(settings.roomInfoChannelId).catch(() => null);
+          if (!channel || !channel.isTextBased()) continue;
+          const msg = await channel.messages.fetch(settings.roomInfoMessageId).catch(() => null);
+          if (!msg) continue;
+          await msg.edit({
+            components: [buildRoomInfoGuideCard(settings, guild.iconURL() ?? undefined)],
+          });
+        } catch (err) {
+          logger.debug({ err, guildId: settings.guildId }, 'Could not sync room info message');
+        }
+      }
+    }
+  },
+};
+
+export default clientReadyEvent;

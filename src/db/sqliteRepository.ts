@@ -1,0 +1,988 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { RepTagKey } from '../config/economy.js';
+import type { BotRepository } from './repository.js';
+import type {
+  ChatPermKey,
+  ClaimDailyOutcome,
+  GiveRepResult,
+  GuildSettings,
+  LeaderboardCategory,
+  LeaderboardEntry,
+  PointTransactionEntry,
+  PrivateRoom,
+  RepLogEntry,
+  RepSource,
+  ShopCategory,
+  ShopItem,
+  SpendPointsResult,
+  UserProfile,
+  UserPurchase,
+} from './types.js';
+
+interface UserRow {
+  guild_id: string;
+  user_id: string;
+  rep_count: number;
+  viso_points: number;
+  streak_count: number;
+  best_streak: number;
+  last_daily_day: string | null;
+  last_rep_given_at: number | null;
+}
+
+interface GuildSettingsRow {
+  guild_id: string;
+  rep_giver_cooldown_ms: number;
+  rep_target_cooldown_ms: number;
+  rep_reward_points: number;
+  reply_rep_enabled: number;
+  rep_reaction_emoji: string;
+  rep_log_channel_id: string | null;
+  happy_hour_enabled: number;
+  room_category_id: string | null;
+  room_min_rep: number;
+  room_price_1d: number;
+  room_price_7d: number;
+  room_price_30d: number;
+  room_info_channel_id: string | null;
+  room_info_message_id: string | null;
+  event_channel_id: string | null;
+  event_role_id: string | null;
+  guess_enabled: number;
+  guess_min: number;
+  guess_max: number;
+  guess_reward_points: number;
+  guess_interval_ms: number;
+  main_chat_channel_id: string | null;
+  shop_channel_id: string | null;
+  shop_message_id: string | null;
+}
+
+interface PrivateRoomRow {
+  channel_id: string;
+  guild_id: string;
+  owner_id: string;
+  channel_name: string;
+  user_limit: number;
+  is_locked: number;
+  is_hidden: number;
+  banned_user_ids: string;
+  allowed_user_ids: string;
+  control_message_id: string | null;
+  expires_at: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface ShopItemRow {
+  guild_id: string;
+  item_key: string;
+  category: ShopCategory;
+  name: string;
+  description: string;
+  emoji: string;
+  price: number;
+  duration_days: number | null;
+  role_id: string | null;
+  perm_key: ChatPermKey | null;
+  enabled: number;
+  sort_order: number;
+}
+
+interface UserPurchaseRow {
+  id: number;
+  guild_id: string;
+  user_id: string;
+  item_key: string;
+  category: ShopCategory;
+  role_id: string | null;
+  channel_id: string | null;
+  perm_key: ChatPermKey | null;
+  expires_at: number | null;
+  active: number;
+  created_at: number;
+}
+
+function parseIdList(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export class SqliteRepository implements BotRepository {
+  private readonly db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  private runInTransaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  private ensureUserSync(guildId: string, userId: string, timestamp: number): UserRow {
+    this.db
+      .prepare(
+        `INSERT INTO users (guild_id, user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (guild_id, user_id) DO NOTHING`,
+      )
+      .run(guildId, userId, timestamp, timestamp);
+
+    return this.db
+      .prepare(
+        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at
+         FROM users
+         WHERE guild_id = ? AND user_id = ?`,
+      )
+      .get(guildId, userId) as unknown as UserRow;
+  }
+
+  private mapUser(row: UserRow): UserProfile {
+    return {
+      guildId: row.guild_id,
+      userId: row.user_id,
+      repCount: row.rep_count,
+      visoPoints: row.viso_points,
+      streakCount: row.streak_count,
+      bestStreak: row.best_streak,
+      lastDailyDay: row.last_daily_day,
+      lastRepGivenAt: row.last_rep_given_at,
+    };
+  }
+
+  private mapSettings(row: GuildSettingsRow): GuildSettings {
+    return {
+      guildId: row.guild_id,
+      repGiverCooldownMs: row.rep_giver_cooldown_ms,
+      repTargetCooldownMs: row.rep_target_cooldown_ms,
+      repRewardPoints: row.rep_reward_points,
+      replyRepEnabled: row.reply_rep_enabled === 1,
+      repReactionEmoji: row.rep_reaction_emoji,
+      repLogChannelId: row.rep_log_channel_id,
+      happyHourEnabled: row.happy_hour_enabled === 1,
+      roomCategoryId: row.room_category_id,
+      roomMinRep: row.room_min_rep,
+      roomPrice1d: row.room_price_1d,
+      roomPrice7d: row.room_price_7d,
+      roomPrice30d: row.room_price_30d,
+      roomInfoChannelId: row.room_info_channel_id,
+      roomInfoMessageId: row.room_info_message_id,
+      eventChannelId: row.event_channel_id,
+      eventRoleId: row.event_role_id,
+      guessEnabled: row.guess_enabled === 1,
+      guessMin: row.guess_min,
+      guessMax: row.guess_max,
+      guessRewardPoints: row.guess_reward_points,
+      guessIntervalMs: row.guess_interval_ms,
+      mainChatChannelId: row.main_chat_channel_id,
+      shopChannelId: row.shop_channel_id,
+      shopMessageId: row.shop_message_id,
+    };
+  }
+
+  private mapRoom(row: PrivateRoomRow): PrivateRoom {
+    return {
+      channelId: row.channel_id,
+      guildId: row.guild_id,
+      ownerId: row.owner_id,
+      channelName: row.channel_name,
+      userLimit: row.user_limit,
+      isLocked: row.is_locked === 1,
+      isHidden: row.is_hidden === 1,
+      bannedUserIds: parseIdList(row.banned_user_ids),
+      allowedUserIds: parseIdList(row.allowed_user_ids),
+      controlMessageId: row.control_message_id,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapShopItem(row: ShopItemRow): ShopItem {
+    return {
+      guildId: row.guild_id,
+      itemKey: row.item_key,
+      category: row.category,
+      name: row.name,
+      description: row.description,
+      emoji: row.emoji,
+      price: row.price,
+      durationDays: row.duration_days,
+      roleId: row.role_id,
+      permKey: row.perm_key,
+      enabled: row.enabled === 1,
+      sortOrder: row.sort_order,
+    };
+  }
+
+  private mapPurchase(row: UserPurchaseRow): UserPurchase {
+    return {
+      id: String(row.id),
+      guildId: row.guild_id,
+      userId: row.user_id,
+      itemKey: row.item_key,
+      category: row.category,
+      roleId: row.role_id,
+      channelId: row.channel_id,
+      permKey: row.perm_key,
+      expiresAt: row.expires_at,
+      active: row.active === 1,
+      createdAt: row.created_at,
+    };
+  }
+
+  getGuildSettings(guildId: string): Promise<GuildSettings | null> {
+    const row = this.db
+      .prepare('SELECT * FROM guild_settings WHERE guild_id = ?')
+      .get(guildId) as unknown as GuildSettingsRow | undefined;
+    return Promise.resolve(row ? this.mapSettings(row) : null);
+  }
+
+  getAllGuildSettings(): Promise<GuildSettings[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM guild_settings')
+      .all() as unknown as GuildSettingsRow[];
+    return Promise.resolve(rows.map((r) => this.mapSettings(r)));
+  }
+
+  upsertGuildSettings(settings: GuildSettings, updatedAt: number): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO guild_settings (
+           guild_id, rep_giver_cooldown_ms, rep_target_cooldown_ms, rep_reward_points,
+           reply_rep_enabled, rep_reaction_emoji, rep_log_channel_id, happy_hour_enabled,
+           room_category_id, room_min_rep, room_price_1d, room_price_7d, room_price_30d,
+           room_info_channel_id, room_info_message_id,
+           event_channel_id, event_role_id, guess_enabled, guess_min, guess_max, guess_reward_points, guess_interval_ms,
+           main_chat_channel_id, shop_channel_id, shop_message_id, updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id) DO UPDATE SET
+           rep_giver_cooldown_ms = excluded.rep_giver_cooldown_ms,
+           rep_target_cooldown_ms = excluded.rep_target_cooldown_ms,
+           rep_reward_points = excluded.rep_reward_points,
+           reply_rep_enabled = excluded.reply_rep_enabled,
+           rep_reaction_emoji = excluded.rep_reaction_emoji,
+           rep_log_channel_id = excluded.rep_log_channel_id,
+           happy_hour_enabled = excluded.happy_hour_enabled,
+           room_category_id = excluded.room_category_id,
+           room_min_rep = excluded.room_min_rep,
+           room_price_1d = excluded.room_price_1d,
+           room_price_7d = excluded.room_price_7d,
+           room_price_30d = excluded.room_price_30d,
+           room_info_channel_id = excluded.room_info_channel_id,
+           room_info_message_id = excluded.room_info_message_id,
+           event_channel_id = excluded.event_channel_id,
+           event_role_id = excluded.event_role_id,
+           guess_enabled = excluded.guess_enabled,
+           guess_min = excluded.guess_min,
+           guess_max = excluded.guess_max,
+           guess_reward_points = excluded.guess_reward_points,
+           guess_interval_ms = excluded.guess_interval_ms,
+           main_chat_channel_id = excluded.main_chat_channel_id,
+           shop_channel_id = excluded.shop_channel_id,
+           shop_message_id = excluded.shop_message_id,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        settings.guildId,
+        settings.repGiverCooldownMs,
+        settings.repTargetCooldownMs,
+        settings.repRewardPoints,
+        settings.replyRepEnabled ? 1 : 0,
+        settings.repReactionEmoji,
+        settings.repLogChannelId,
+        settings.happyHourEnabled ? 1 : 0,
+        settings.roomCategoryId,
+        settings.roomMinRep,
+        settings.roomPrice1d,
+        settings.roomPrice7d,
+        settings.roomPrice30d,
+        settings.roomInfoChannelId,
+        settings.roomInfoMessageId,
+        settings.eventChannelId,
+        settings.eventRoleId,
+        settings.guessEnabled ? 1 : 0,
+        settings.guessMin,
+        settings.guessMax,
+        settings.guessRewardPoints,
+        settings.guessIntervalMs,
+        settings.mainChatChannelId,
+        settings.shopChannelId,
+        settings.shopMessageId,
+        updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getUser(guildId: string, userId: string): Promise<UserProfile | null> {
+    const row = this.db
+      .prepare(
+        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at
+         FROM users WHERE guild_id = ? AND user_id = ?`,
+      )
+      .get(guildId, userId) as unknown as UserRow | undefined;
+    return Promise.resolve(row ? this.mapUser(row) : null);
+  }
+
+  getRecentRepLogs(guildId: string, userId: string, limit: number): Promise<RepLogEntry[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT from_user_id, to_user_id, reason, tag, source, created_at
+         FROM rep_logs
+         WHERE guild_id = ? AND to_user_id = ?
+         ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(guildId, userId, limit) as unknown as Array<{
+      from_user_id: string;
+      to_user_id: string;
+      reason: string | null;
+      tag: RepTagKey | null;
+      source: RepSource;
+      created_at: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((r) => ({
+        fromUserId: r.from_user_id,
+        toUserId: r.to_user_id,
+        reason: r.reason,
+        tag: r.tag,
+        source: r.source,
+        createdAt: r.created_at,
+      })),
+    );
+  }
+
+  getRepTagCounts(guildId: string, userId: string): Promise<Partial<Record<RepTagKey, number>>> {
+    const rows = this.db
+      .prepare(
+        `SELECT tag, COUNT(*) AS cnt
+         FROM rep_logs
+         WHERE guild_id = ? AND to_user_id = ? AND tag IS NOT NULL
+         GROUP BY tag`,
+      )
+      .all(guildId, userId) as unknown as Array<{ tag: RepTagKey; cnt: number }>;
+
+    const counts: Partial<Record<RepTagKey, number>> = {};
+    for (const row of rows) {
+      counts[row.tag] = row.cnt;
+    }
+    return Promise.resolve(counts);
+  }
+
+  getRecentPointTransactions(
+    guildId: string,
+    userId: string,
+    limit: number,
+  ): Promise<PointTransactionEntry[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT amount, reason, created_at
+         FROM point_transactions
+         WHERE guild_id = ? AND user_id = ?
+         ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(guildId, userId, limit) as unknown as Array<{
+      amount: number;
+      reason: string;
+      created_at: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((r) => ({
+        amount: r.amount,
+        reason: r.reason,
+        createdAt: r.created_at,
+      })),
+    );
+  }
+
+  getLeaderboard(
+    guildId: string,
+    category: LeaderboardCategory,
+    limit: number,
+  ): Promise<LeaderboardEntry[]> {
+    const orderClause =
+      category === 'rep'
+        ? 'rep_count DESC, viso_points DESC'
+        : category === 'visopuan'
+          ? 'viso_points DESC, rep_count DESC'
+          : 'streak_count DESC, best_streak DESC';
+
+    const rows = this.db
+      .prepare(
+        `SELECT user_id, rep_count, viso_points, streak_count, best_streak
+         FROM users WHERE guild_id = ?
+         ORDER BY ${orderClause} LIMIT ?`,
+      )
+      .all(guildId, limit) as unknown as Array<{
+      user_id: string;
+      rep_count: number;
+      viso_points: number;
+      streak_count: number;
+      best_streak: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((r) => ({
+        userId: r.user_id,
+        repCount: r.rep_count,
+        visoPoints: r.viso_points,
+        streakCount: r.streak_count,
+        bestStreak: r.best_streak,
+      })),
+    );
+  }
+
+  giveRepAtomic(params: {
+    guildId: string;
+    fromUserId: string;
+    toUserId: string;
+    reason: string | null;
+    tag: RepTagKey | null;
+    source: RepSource;
+    giverCooldownMs: number;
+    targetCooldownMs: number;
+    rewardPoints: number;
+    timestamp: number;
+  }): Promise<GiveRepResult> {
+    const {
+      guildId,
+      fromUserId,
+      toUserId,
+      reason,
+      tag,
+      source,
+      giverCooldownMs,
+      targetCooldownMs,
+      rewardPoints,
+      timestamp,
+    } = params;
+
+    const result = this.runInTransaction<GiveRepResult>(() => {
+      const giver = this.ensureUserSync(guildId, fromUserId, timestamp);
+
+      if (giver.last_rep_given_at !== null) {
+        const elapsed = timestamp - giver.last_rep_given_at;
+        if (elapsed < giverCooldownMs) {
+          return {
+            ok: false,
+            code: 'GIVER_COOLDOWN',
+            remainingMs: giverCooldownMs - elapsed,
+          };
+        }
+      }
+
+      const lastPair = this.db
+        .prepare(
+          `SELECT created_at FROM rep_logs
+           WHERE guild_id = ? AND from_user_id = ? AND to_user_id = ?
+           ORDER BY created_at DESC LIMIT 1`,
+        )
+        .get(guildId, fromUserId, toUserId) as { created_at: number } | undefined;
+
+      if (lastPair) {
+        const pairElapsed = timestamp - lastPair.created_at;
+        if (pairElapsed < targetCooldownMs) {
+          return {
+            ok: false,
+            code: 'TARGET_COOLDOWN',
+            remainingMs: targetCooldownMs - pairElapsed,
+          };
+        }
+      }
+
+      this.ensureUserSync(guildId, toUserId, timestamp);
+
+      this.db
+        .prepare(
+          `UPDATE users SET last_rep_given_at = ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(timestamp, timestamp, guildId, fromUserId);
+
+      this.db
+        .prepare(
+          `UPDATE users SET rep_count = rep_count + 1, viso_points = viso_points + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(rewardPoints, timestamp, guildId, toUserId);
+
+      this.db
+        .prepare(
+          `INSERT INTO rep_logs (guild_id, from_user_id, to_user_id, reason, tag, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(guildId, fromUserId, toUserId, reason, tag, source, timestamp);
+
+      if (rewardPoints > 0) {
+        this.db
+          .prepare(
+            `INSERT INTO point_transactions (guild_id, user_id, amount, reason, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(guildId, toUserId, rewardPoints, `rep_received:${fromUserId}`, timestamp);
+      }
+
+      const updatedTarget = this.ensureUserSync(guildId, toUserId, timestamp);
+
+      return {
+        ok: true,
+        awardedPoints: rewardPoints,
+        recipientRepCount: updatedTarget.rep_count,
+        recipientVisoPoints: updatedTarget.viso_points,
+        reason,
+        tag,
+      };
+    });
+
+    return Promise.resolve(result);
+  }
+
+  claimDailyAtomic(params: {
+    guildId: string;
+    userId: string;
+    today: string;
+    yesterday: string;
+    basePoints: number;
+    streakBonusPerDay: number;
+    maxStreakBonus: number;
+    milestoneIntervalDays: number;
+    milestoneBonusPoints: number;
+    timestamp: number;
+  }): Promise<ClaimDailyOutcome> {
+    const {
+      guildId,
+      userId,
+      today,
+      yesterday,
+      basePoints,
+      streakBonusPerDay,
+      maxStreakBonus,
+      milestoneIntervalDays,
+      milestoneBonusPoints,
+      timestamp,
+    } = params;
+
+    const result = this.runInTransaction<ClaimDailyOutcome>(() => {
+      const user = this.ensureUserSync(guildId, userId, timestamp);
+
+      if (user.last_daily_day === today) {
+        return {
+          ok: false,
+          code: 'ALREADY_CLAIMED',
+          streakCount: user.streak_count,
+        };
+      }
+
+      const newStreak = user.last_daily_day === yesterday ? user.streak_count + 1 : 1;
+      const bestStreak = Math.max(user.best_streak, newStreak);
+      const streakBonus = Math.min(maxStreakBonus, (newStreak - 1) * streakBonusPerDay);
+      const milestoneBonus =
+        newStreak > 0 && newStreak % milestoneIntervalDays === 0 ? milestoneBonusPoints : 0;
+      const totalAwarded = basePoints + streakBonus + milestoneBonus;
+
+      this.db
+        .prepare(
+          `UPDATE users
+           SET viso_points = viso_points + ?, streak_count = ?, best_streak = ?, last_daily_day = ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(totalAwarded, newStreak, bestStreak, today, timestamp, guildId, userId);
+
+      this.db
+        .prepare(
+          `INSERT INTO point_transactions (guild_id, user_id, amount, reason, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(guildId, userId, totalAwarded, `daily_streak:${newStreak}`, timestamp);
+
+      const updated = this.ensureUserSync(guildId, userId, timestamp);
+
+      return {
+        ok: true,
+        basePoints,
+        streakBonus,
+        milestoneBonus,
+        totalAwarded,
+        newStreak,
+        bestStreak,
+        totalVisoPoints: updated.viso_points,
+      };
+    });
+
+    return Promise.resolve(result);
+  }
+
+  addVisoPoints(
+    guildId: string,
+    userId: string,
+    amount: number,
+    reason: string,
+    timestamp: number,
+  ): Promise<number> {
+    const total = this.runInTransaction(() => {
+      this.ensureUserSync(guildId, userId, timestamp);
+      this.db
+        .prepare(
+          `UPDATE users SET viso_points = viso_points + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(amount, timestamp, guildId, userId);
+
+      this.db
+        .prepare(
+          `INSERT INTO point_transactions (guild_id, user_id, amount, reason, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(guildId, userId, amount, reason, timestamp);
+
+      return this.ensureUserSync(guildId, userId, timestamp).viso_points;
+    });
+    return Promise.resolve(total);
+  }
+
+  spendVisoPoints(
+    guildId: string,
+    userId: string,
+    amount: number,
+    reason: string,
+    timestamp: number,
+  ): Promise<SpendPointsResult> {
+    const res = this.runInTransaction<SpendPointsResult>(() => {
+      const user = this.ensureUserSync(guildId, userId, timestamp);
+      if (user.viso_points < amount) {
+        return {
+          ok: false,
+          code: 'INSUFFICIENT_POINTS',
+          currentBalance: user.viso_points,
+          required: amount,
+        };
+      }
+
+      this.db
+        .prepare(
+          `UPDATE users SET viso_points = viso_points - ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(amount, timestamp, guildId, userId);
+
+      this.db
+        .prepare(
+          `INSERT INTO point_transactions (guild_id, user_id, amount, reason, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(guildId, userId, -amount, reason, timestamp);
+
+      const updated = this.ensureUserSync(guildId, userId, timestamp);
+      return { ok: true, newBalance: updated.viso_points };
+    });
+    return Promise.resolve(res);
+  }
+
+  adjustTestStats(
+    guildId: string,
+    userId: string,
+    delta: { repDelta?: number; pointsDelta?: number },
+    timestamp: number,
+  ): Promise<UserProfile> {
+    const profile = this.runInTransaction(() => {
+      const user = this.ensureUserSync(guildId, userId, timestamp);
+      const nextRep = Math.max(0, user.rep_count + (delta.repDelta ?? 0));
+      const nextPoints = Math.max(0, user.viso_points + (delta.pointsDelta ?? 0));
+
+      this.db
+        .prepare(
+          `UPDATE users SET rep_count = ?, viso_points = ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(nextRep, nextPoints, timestamp, guildId, userId);
+
+      if (delta.pointsDelta && delta.pointsDelta !== 0) {
+        this.db
+          .prepare(
+            `INSERT INTO point_transactions (guild_id, user_id, amount, reason, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(guildId, userId, delta.pointsDelta, 'dev_test', timestamp);
+      }
+
+      return this.mapUser(this.ensureUserSync(guildId, userId, timestamp));
+    });
+    return Promise.resolve(profile);
+  }
+
+  resetDailyForTest(guildId: string, userId: string, timestamp: number): Promise<void> {
+    this.runInTransaction(() => {
+      this.ensureUserSync(guildId, userId, timestamp);
+      this.db
+        .prepare(
+          `UPDATE users SET last_daily_day = NULL, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(timestamp, guildId, userId);
+    });
+    return Promise.resolve();
+  }
+
+  getRoomByChannel(channelId: string): Promise<PrivateRoom | null> {
+    const row = this.db
+      .prepare('SELECT * FROM private_rooms WHERE channel_id = ?')
+      .get(channelId) as unknown as PrivateRoomRow | undefined;
+    return Promise.resolve(row ? this.mapRoom(row) : null);
+  }
+
+  getRoomByOwner(guildId: string, ownerId: string): Promise<PrivateRoom | null> {
+    const row = this.db
+      .prepare('SELECT * FROM private_rooms WHERE guild_id = ? AND owner_id = ?')
+      .get(guildId, ownerId) as unknown as PrivateRoomRow | undefined;
+    return Promise.resolve(row ? this.mapRoom(row) : null);
+  }
+
+  getAllRooms(): Promise<PrivateRoom[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM private_rooms ORDER BY expires_at ASC')
+      .all() as unknown as PrivateRoomRow[];
+    return Promise.resolve(rows.map((r) => this.mapRoom(r)));
+  }
+
+  insertRoom(room: PrivateRoom): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO private_rooms (
+           channel_id, guild_id, owner_id, channel_name, user_limit,
+           is_locked, is_hidden, banned_user_ids, allowed_user_ids,
+           control_message_id, expires_at, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        room.channelId,
+        room.guildId,
+        room.ownerId,
+        room.channelName,
+        room.userLimit,
+        room.isLocked ? 1 : 0,
+        room.isHidden ? 1 : 0,
+        JSON.stringify(room.bannedUserIds),
+        JSON.stringify(room.allowedUserIds),
+        room.controlMessageId,
+        room.expiresAt,
+        room.createdAt,
+        room.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  updateRoom(room: PrivateRoom): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE private_rooms
+         SET owner_id = ?, channel_name = ?, user_limit = ?,
+             is_locked = ?, is_hidden = ?, banned_user_ids = ?,
+             allowed_user_ids = ?, control_message_id = ?,
+             expires_at = ?, updated_at = ?
+         WHERE channel_id = ?`,
+      )
+      .run(
+        room.ownerId,
+        room.channelName,
+        room.userLimit,
+        room.isLocked ? 1 : 0,
+        room.isHidden ? 1 : 0,
+        JSON.stringify(room.bannedUserIds),
+        JSON.stringify(room.allowedUserIds),
+        room.controlMessageId,
+        room.expiresAt,
+        room.updatedAt,
+        room.channelId,
+      );
+    return Promise.resolve();
+  }
+
+  deleteRoomRecord(channelId: string): Promise<void> {
+    this.db.prepare('DELETE FROM private_rooms WHERE channel_id = ?').run(channelId);
+    return Promise.resolve();
+  }
+
+  seedShopItems(items: ShopItem[]): Promise<void> {
+    const stmt = this.db.prepare(
+      `INSERT OR IGNORE INTO shop_items (
+         guild_id, item_key, category, name, description, emoji,
+         price, duration_days, role_id, perm_key, enabled, sort_order
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const item of items) {
+      stmt.run(
+        item.guildId,
+        item.itemKey,
+        item.category,
+        item.name,
+        item.description,
+        item.emoji,
+        item.price,
+        item.durationDays,
+        item.roleId,
+        item.permKey,
+        item.enabled ? 1 : 0,
+        item.sortOrder,
+      );
+    }
+    return Promise.resolve();
+  }
+
+  upsertShopItem(item: ShopItem): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO shop_items (
+           guild_id, item_key, category, name, description, emoji,
+           price, duration_days, role_id, perm_key, enabled, sort_order
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, item_key) DO UPDATE SET
+           category = excluded.category,
+           name = excluded.name,
+           description = excluded.description,
+           emoji = excluded.emoji,
+           price = excluded.price,
+           duration_days = excluded.duration_days,
+           role_id = excluded.role_id,
+           perm_key = excluded.perm_key,
+           enabled = excluded.enabled,
+           sort_order = excluded.sort_order`,
+      )
+      .run(
+        item.guildId,
+        item.itemKey,
+        item.category,
+        item.name,
+        item.description,
+        item.emoji,
+        item.price,
+        item.durationDays,
+        item.roleId,
+        item.permKey,
+        item.enabled ? 1 : 0,
+        item.sortOrder,
+      );
+    return Promise.resolve();
+  }
+
+  getShopItems(guildId: string, includeDisabled: boolean): Promise<ShopItem[]> {
+    const sql = includeDisabled
+      ? 'SELECT * FROM shop_items WHERE guild_id = ? ORDER BY sort_order ASC, name ASC'
+      : 'SELECT * FROM shop_items WHERE guild_id = ? AND enabled = 1 ORDER BY sort_order ASC, name ASC';
+    const rows = this.db.prepare(sql).all(guildId) as unknown as ShopItemRow[];
+    return Promise.resolve(rows.map((r) => this.mapShopItem(r)));
+  }
+
+  getShopItem(guildId: string, itemKey: string): Promise<ShopItem | null> {
+    const row = this.db
+      .prepare('SELECT * FROM shop_items WHERE guild_id = ? AND item_key = ?')
+      .get(guildId, itemKey) as unknown as ShopItemRow | undefined;
+    return Promise.resolve(row ? this.mapShopItem(row) : null);
+  }
+
+  getActivePurchases(guildId: string, userId: string): Promise<UserPurchase[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM user_purchases
+         WHERE guild_id = ? AND user_id = ? AND active = 1
+         ORDER BY created_at DESC`,
+      )
+      .all(guildId, userId) as unknown as UserPurchaseRow[];
+    return Promise.resolve(rows.map((r) => this.mapPurchase(r)));
+  }
+
+  getActivePurchaseByItem(
+    guildId: string,
+    userId: string,
+    itemKey: string,
+  ): Promise<UserPurchase | null> {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM user_purchases
+         WHERE guild_id = ? AND user_id = ? AND item_key = ? AND active = 1
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(guildId, userId, itemKey) as unknown as UserPurchaseRow | undefined;
+    return Promise.resolve(row ? this.mapPurchase(row) : null);
+  }
+
+  getPurchaseById(id: string): Promise<UserPurchase | null> {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId)) return Promise.resolve(null);
+    const row = this.db
+      .prepare('SELECT * FROM user_purchases WHERE id = ?')
+      .get(numericId) as unknown as UserPurchaseRow | undefined;
+    return Promise.resolve(row ? this.mapPurchase(row) : null);
+  }
+
+  getAllExpirableActivePurchases(): Promise<UserPurchase[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM user_purchases WHERE active = 1 AND expires_at IS NOT NULL')
+      .all() as unknown as UserPurchaseRow[];
+    return Promise.resolve(rows.map((r) => this.mapPurchase(r)));
+  }
+
+  createPurchase(purchase: Omit<UserPurchase, 'id'>): Promise<UserPurchase> {
+    const res = this.db
+      .prepare(
+        `INSERT INTO user_purchases (
+           guild_id, user_id, item_key, category, role_id, channel_id, perm_key,
+           expires_at, active, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        purchase.guildId,
+        purchase.userId,
+        purchase.itemKey,
+        purchase.category,
+        purchase.roleId,
+        purchase.channelId,
+        purchase.permKey,
+        purchase.expiresAt,
+        purchase.active ? 1 : 0,
+        purchase.createdAt,
+      );
+
+    return Promise.resolve({
+      ...purchase,
+      id: String(res.lastInsertRowid),
+    });
+  }
+
+  extendPurchase(id: string, expiresAt: number): Promise<void> {
+    const numericId = Number(id);
+    if (Number.isInteger(numericId)) {
+      this.db
+        .prepare('UPDATE user_purchases SET expires_at = ? WHERE id = ?')
+        .run(expiresAt, numericId);
+    }
+    return Promise.resolve();
+  }
+
+  deactivatePurchase(id: string): Promise<void> {
+    const numericId = Number(id);
+    if (Number.isInteger(numericId)) {
+      this.db.prepare('UPDATE user_purchases SET active = 0 WHERE id = ?').run(numericId);
+    }
+    return Promise.resolve();
+  }
+
+  close(): Promise<void> {
+    this.db.close();
+    return Promise.resolve();
+  }
+}

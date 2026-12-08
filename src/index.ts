@@ -1,0 +1,118 @@
+import { createServer, type Server } from 'node:http';
+import { GatewayIntentBits } from 'discord.js';
+import { VisoClient } from './client/VisoClient.js';
+import { env } from './config/env.js';
+import { createBotRepository } from './db/createRepository.js';
+import type { BotRepository } from './db/repository.js';
+import { loadCommands } from './handlers/commandHandler.js';
+import { loadEvents } from './handlers/eventHandler.js';
+import { EngagementService } from './services/engagementService.js';
+import { HappyHourService } from './services/happyHourService.js';
+import { NumberGuessService } from './services/numberGuessService.js';
+import { PrivateRoomService } from './services/privateRoomService.js';
+import { ShopService } from './services/shopService.js';
+import { logger } from './utils/logger.js';
+
+let activeClient: VisoClient | null = null;
+let activeRepo: BotRepository | null = null;
+let healthServer: Server | null = null;
+let shuttingDown = false;
+
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'Shutting down bot gracefully...');
+
+  if (activeClient) {
+    activeClient.happyHour.dispose();
+    activeClient.rooms.dispose();
+    activeClient.numberGuess.dispose();
+    activeClient.shop.dispose();
+    await activeClient.destroy();
+  }
+
+  if (healthServer) {
+    await new Promise<void>((resolve) => {
+      healthServer?.close(() => resolve());
+    });
+  }
+
+  if (activeRepo) {
+    await activeRepo.close();
+  }
+
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'Unhandled promise rejection');
+});
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'Uncaught exception');
+  void shutdown('uncaughtException').finally(() => process.exit(1));
+});
+
+async function bootstrap(): Promise<void> {
+  const { repository, backend } = await createBotRepository({
+    mongoUri: env.MONGODB_URI,
+    mongoDbName: env.MONGODB_DB_NAME,
+    sqlitePath: env.DATABASE_PATH,
+  });
+  activeRepo = repository;
+
+  const engagement = new EngagementService(repository, { timeZone: env.BOT_TIMEZONE });
+  const happyHour = new HappyHourService(engagement);
+  const rooms = new PrivateRoomService(repository, engagement);
+  const numberGuess = new NumberGuessService(engagement);
+  const shop = new ShopService(repository, engagement);
+
+  const client = new VisoClient(
+    {
+      intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.GuildVoiceStates,
+        GatewayIntentBits.MessageContent,
+      ],
+    },
+    engagement,
+    happyHour,
+    rooms,
+    numberGuess,
+    shop,
+  );
+  activeClient = client;
+
+  if (env.PORT) {
+    healthServer = createServer((req, res) => {
+      if (req.url === '/' || req.url === '/health') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            backend,
+            ready: client.isReady(),
+            guilds: client.guilds.cache.size,
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    healthServer.listen(env.PORT, () => {
+      logger.info({ port: env.PORT }, 'Health check HTTP server listening');
+    });
+  }
+
+  await loadCommands(client);
+  await loadEvents(client);
+  await client.login(env.DISCORD_TOKEN);
+}
+
+bootstrap().catch((err: unknown) => {
+  logger.fatal({ err }, 'Failed to start VisoBot');
+  void shutdown('bootstrap_error').finally(() => process.exit(1));
+});

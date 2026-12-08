@@ -1,0 +1,213 @@
+import { Collection, Events, PermissionFlagsBits, type ButtonInteraction } from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
+import {
+  handleRoomButton,
+  handleRoomModal,
+  handleRoomSelectMenu,
+} from '../handlers/roomInteractionHandler.js';
+import { handleShopButton, handleShopSelectMenu } from '../handlers/shopInteractionHandler.js';
+import type { LeaderboardCategory } from '../services/engagementService.js';
+import type { BotEvent } from '../types/command.js';
+import { logger } from '../utils/logger.js';
+import {
+  buildInfoCard,
+  buildLeaderboardCard,
+  buildProfileCard,
+  buildRepConfigCard,
+  UI_COLORS,
+  v2Payload,
+} from '../utils/ui.js';
+
+const DEFAULT_COOLDOWN_SECONDS = 3;
+
+async function handleButtonInteraction(interaction: ButtonInteraction): Promise<void> {
+  if (!interaction.inGuild() || !interaction.guildId) return;
+
+  if (await handleRoomButton(interaction)) {
+    return;
+  }
+
+  if (await handleShopButton(interaction)) {
+    return;
+  }
+
+  const client = interaction.client as VisoClient;
+  const [namespace, arg1, arg2] = interaction.customId.split(':');
+
+  if (namespace === 'siralama') {
+    const category: LeaderboardCategory = arg1 === 'visopuan' || arg1 === 'seri' ? arg1 : 'rep';
+    const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
+    await interaction.update({
+      components: [buildLeaderboardCard(category, entries)],
+    });
+    return;
+  }
+
+  if (namespace === 'profil' && arg1) {
+    const isPreview = arg2 === 'preview';
+    const tab = arg2 === 'points' ? 'points' : 'reps';
+    const targetUser = await client.users.fetch(arg1).catch(() => null);
+    if (!targetUser) {
+      const card = buildInfoCard({
+        title: '⚠️ Kullanıcı Bulunamadı',
+        description: 'Bu kullanıcının profiline şu anda ulaşılamıyor.',
+        color: UI_COLORS.rose,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    const [profile, recentReps, recentTransactions, tagCounts] = await Promise.all([
+      client.engagement.getProfile(interaction.guildId, targetUser.id),
+      client.engagement.getRecentRepLogs(interaction.guildId, targetUser.id, 5),
+      client.engagement.getRecentPointTransactions(interaction.guildId, targetUser.id, 6),
+      client.engagement.getRepTagCounts(interaction.guildId, targetUser.id),
+    ]);
+
+    const card = buildProfileCard({
+      username: targetUser.username,
+      avatarUrl: targetUser.displayAvatarURL(),
+      profile,
+      recentReps,
+      recentTransactions,
+      tagCounts,
+      activeTab: tab,
+    });
+
+    if (isPreview) {
+      await interaction.reply(v2Payload(card, true));
+    } else {
+      await interaction.update({ components: [card] });
+    }
+    return;
+  }
+
+  if (namespace === 'repayar') {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      const card = buildInfoCard({
+        title: '🔒 Yetki Yetersiz',
+        description: 'Bu ayarları değiştirmek için **Sunucuyu Yönet** yetkisine sahip olmalısın.',
+        color: UI_COLORS.rose,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    const current = await client.engagement.getGuildSettings(interaction.guildId);
+    const updated =
+      arg1 === 'toggle_reply'
+        ? await client.engagement.updateGuildSettings(interaction.guildId, {
+            replyRepEnabled: !current.replyRepEnabled,
+          })
+        : await client.engagement.updateGuildSettings(interaction.guildId, {
+            happyHourEnabled: !current.happyHourEnabled,
+          });
+
+    await interaction.update({
+      components: [buildRepConfigCard(updated)],
+    });
+  }
+}
+
+export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
+  name: Events.InteractionCreate,
+  async execute(interaction) {
+    if (interaction.isButton()) {
+      try {
+        await handleButtonInteraction(interaction);
+      } catch (err) {
+        logger.error({ err, customId: interaction.customId }, 'Error handling button interaction');
+      }
+      return;
+    }
+
+    if (interaction.isUserSelectMenu() || interaction.isStringSelectMenu()) {
+      try {
+        if (interaction.isStringSelectMenu() && (await handleShopSelectMenu(interaction))) {
+          return;
+        }
+        await handleRoomSelectMenu(interaction);
+      } catch (err) {
+        logger.error(
+          { err, customId: interaction.customId },
+          'Error handling select menu interaction',
+        );
+      }
+      return;
+    }
+
+    if (interaction.isModalSubmit()) {
+      try {
+        await handleRoomModal(interaction);
+      } catch (err) {
+        logger.error({ err, customId: interaction.customId }, 'Error handling modal submission');
+      }
+      return;
+    }
+
+    if (!interaction.isChatInputCommand()) return;
+
+    const client = interaction.client as VisoClient;
+    const command = client.commands.get(interaction.commandName);
+
+    if (!command) {
+      logger.warn({ commandName: interaction.commandName }, 'Unknown slash command invoked');
+      return;
+    }
+
+    const cooldownSeconds = command.cooldown ?? DEFAULT_COOLDOWN_SECONDS;
+    if (cooldownSeconds > 0) {
+      let timestamps = client.cooldowns.get(command.data.name);
+      if (!timestamps) {
+        timestamps = new Collection<string, number>();
+        client.cooldowns.set(command.data.name, timestamps);
+      }
+
+      const now = Date.now();
+      const cooldownMs = cooldownSeconds * 1000;
+      const expiresAt = timestamps.get(interaction.user.id);
+
+      if (expiresAt !== undefined && now < expiresAt) {
+        const remaining = ((expiresAt - now) / 1000).toFixed(1);
+        const card = buildInfoCard({
+          title: '⏱️ Biraz Yavaşla',
+          description: `Bu komutu tekrar kullanmak için **${remaining} saniye** beklemelisin.`,
+          color: UI_COLORS.amber,
+        });
+        await interaction.reply(v2Payload(card, true));
+        return;
+      }
+
+      timestamps.set(interaction.user.id, now + cooldownMs);
+      setTimeout(() => timestamps.delete(interaction.user.id), cooldownMs).unref();
+    }
+
+    try {
+      await command.execute(interaction);
+    } catch (err) {
+      logger.error(
+        {
+          err,
+          commandName: interaction.commandName,
+          userId: interaction.user.id,
+          guildId: interaction.guildId,
+        },
+        'Error executing slash command',
+      );
+
+      const errorCard = buildInfoCard({
+        title: '❌ Beklenmeyen Hata',
+        description: 'Komut çalıştırılırken bir sorun oluştu. Lütfen biraz sonra tekrar dene.',
+        color: UI_COLORS.rose,
+      });
+
+      if (interaction.replied || interaction.deferred) {
+        await interaction.followUp(v2Payload(errorCard, true));
+      } else {
+        await interaction.reply(v2Payload(errorCard, true));
+      }
+    }
+  },
+};
+
+export default interactionCreateEvent;

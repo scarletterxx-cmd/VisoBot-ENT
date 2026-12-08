@@ -1,0 +1,156 @@
+import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+import type { VisoClient } from '../../client/VisoClient.js';
+import { ECONOMY_CONFIG } from '../../config/economy.js';
+import type { SlashCommand } from '../../types/command.js';
+import { buildEventConfigCard } from '../../utils/eventUi.js';
+import { rescheduleGuildNumberGuess } from '../../utils/numberGuessDispatcher.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+
+export const etkinlikAyarCommand: SlashCommand = {
+  data: new SlashCommandBuilder()
+    .setName('etkinlik-ayar')
+    .setDescription('Etkinlik sohbet kanalını ve otomatik Sayı Tahmini ayarlarını yönetir')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+      sub.setName('goruntule').setDescription('Mevcut etkinlik sohbeti ayarlarını gösterir'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('kanal')
+        .setDescription('Etkinliklerin yapılacağı sohbet kanalını ve etiket rolünü ayarlar')
+        .addChannelOption((opt) =>
+          opt
+            .setName('kanal')
+            .setDescription('Etkinlik sohbet kanalı')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+            .setRequired(true),
+        )
+        .addRoleOption((opt) =>
+          opt
+            .setName('rol')
+            .setDescription('Etkinlik başlarken etiketlenecek rol (opsiyonel)')
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('sayi-tahmini')
+        .setDescription('Otomatik Sayı Tahmini etkinliği ayarlarını özelleştirir')
+        .addBooleanOption((opt) =>
+          opt.setName('durum').setDescription('Otomatik turlar açık/kapalı').setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('min')
+            .setDescription('Minimum sayı (varsayılan: 1)')
+            .setMinValue(0)
+            .setMaxValue(10000)
+            .setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('max')
+            .setDescription('Maksimum sayı (varsayılan: 100)')
+            .setMinValue(2)
+            .setMaxValue(100000)
+            .setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('odul')
+            .setDescription(`Kazanan üyenin alacağı ${ECONOMY_CONFIG.currencyName}`)
+            .setMinValue(1)
+            .setMaxValue(500)
+            .setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('aralik_dakika')
+            .setDescription('Otomatik turlar arası bekleme (dakika, 5-1440)')
+            .setMinValue(5)
+            .setMaxValue(1440)
+            .setRequired(false),
+        )
+        .addRoleOption((opt) =>
+          opt
+            .setName('rol')
+            .setDescription('Etkinlik başlarken etiketlenecek rol')
+            .setRequired(false),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName('rol_sifirla')
+            .setDescription('Etkinlik rol etiketini kaldır')
+            .setRequired(false),
+        ),
+    ),
+  cooldown: 3,
+  async execute(interaction) {
+    if (!interaction.inGuild() || !interaction.guildId) {
+      const card = buildInfoCard({
+        title: '⚠️ Sunucu Gerekli',
+        description: 'Bu komut sadece sunucular içinde kullanılabilir.',
+        color: UI_COLORS.rose,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    const client = interaction.client as VisoClient;
+    const sub = interaction.options.getSubcommand();
+
+    if (sub === 'goruntule') {
+      const settings = await client.engagement.getGuildSettings(interaction.guildId);
+      await interaction.reply(v2Payload(buildEventConfigCard(settings), true));
+      return;
+    }
+
+    if (sub === 'kanal') {
+      const channel = interaction.options.getChannel('kanal', true);
+      const role = interaction.options.getRole('rol');
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        eventChannelId: channel.id,
+        ...(role ? { eventRoleId: role.id } : {}),
+      });
+      await rescheduleGuildNumberGuess(client, interaction.guildId);
+      await interaction.reply(v2Payload(buildEventConfigCard(updated), true));
+      return;
+    }
+
+    if (sub === 'sayi-tahmini') {
+      const current = await client.engagement.getGuildSettings(interaction.guildId);
+      const enabled = interaction.options.getBoolean('durum');
+      const min = interaction.options.getInteger('min');
+      const max = interaction.options.getInteger('max');
+      const reward = interaction.options.getInteger('odul');
+      const intervalMin = interaction.options.getInteger('aralik_dakika');
+      const role = interaction.options.getRole('rol');
+      const resetRole = interaction.options.getBoolean('rol_sifirla') ?? false;
+
+      const nextMin = min ?? current.guessMin;
+      const nextMax = max ?? current.guessMax;
+      if (nextMin >= nextMax) {
+        const errCard = buildInfoCard({
+          title: '⚠️ Geçersiz Aralık',
+          description: `Minimum sayı (\`${nextMin}\`), maksimum sayıdan (\`${nextMax}\`) küçük olmalıdır.`,
+          color: UI_COLORS.rose,
+        });
+        await interaction.reply(v2Payload(errCard, true));
+        return;
+      }
+
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        ...(enabled !== null ? { guessEnabled: enabled } : {}),
+        guessMin: nextMin,
+        guessMax: nextMax,
+        ...(reward !== null ? { guessRewardPoints: reward } : {}),
+        ...(intervalMin !== null ? { guessIntervalMs: intervalMin * 60_000 } : {}),
+        ...(resetRole ? { eventRoleId: null } : role ? { eventRoleId: role.id } : {}),
+      });
+      await rescheduleGuildNumberGuess(client, interaction.guildId);
+      await interaction.reply(v2Payload(buildEventConfigCard(updated), true));
+    }
+  },
+};
+
+export default etkinlikAyarCommand;

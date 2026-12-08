@@ -1,0 +1,271 @@
+import { ECONOMY_CONFIG, type RepTagKey } from '../config/economy.js';
+import type { BotRepository } from '../db/repository.js';
+import type {
+  ClaimDailyResult,
+  GiveRepResult,
+  GuildSettings,
+  LeaderboardCategory,
+  LeaderboardEntry,
+  PointTransactionEntry,
+  RepLogEntry,
+  RepSource,
+  SpendPointsResult,
+  UserProfile,
+} from '../db/types.js';
+import { getCalendarDay, getPreviousCalendarDay, msUntilNextDay } from '../utils/time.js';
+
+export type {
+  ClaimDailyResult,
+  GiveRepResult,
+  GuildSettings,
+  LeaderboardCategory,
+  LeaderboardEntry,
+  PointTransactionEntry,
+  RepLogEntry,
+  RepSource,
+  SpendPointsResult,
+  UserProfile,
+};
+
+export class EngagementService {
+  private readonly repo: BotRepository;
+  private readonly timeZone: string;
+  private readonly now: () => number;
+
+  constructor(repo: BotRepository, options?: { timeZone?: string; now?: () => number }) {
+    this.repo = repo;
+    this.timeZone = options?.timeZone ?? 'Europe/Istanbul';
+    this.now = options?.now ?? (() => Date.now());
+  }
+
+  private defaultSettings(guildId: string): GuildSettings {
+    return {
+      guildId,
+      repGiverCooldownMs: ECONOMY_CONFIG.rep.giverCooldownMs,
+      repTargetCooldownMs: ECONOMY_CONFIG.rep.sameTargetCooldownMs,
+      repRewardPoints: ECONOMY_CONFIG.rep.recipientVisoPoints,
+      replyRepEnabled: true,
+      repReactionEmoji: ECONOMY_CONFIG.rep.defaultReactionEmoji,
+      repLogChannelId: null,
+      happyHourEnabled: true,
+      roomCategoryId: null,
+      roomMinRep: ECONOMY_CONFIG.privateRooms.minRepRequired,
+      roomPrice1d: ECONOMY_CONFIG.privateRooms.prices[1],
+      roomPrice7d: ECONOMY_CONFIG.privateRooms.prices[7],
+      roomPrice30d: ECONOMY_CONFIG.privateRooms.prices[30],
+      roomInfoChannelId: null,
+      roomInfoMessageId: null,
+      eventChannelId: null,
+      eventRoleId: null,
+      guessEnabled: true,
+      guessMin: ECONOMY_CONFIG.numberGuess.min,
+      guessMax: ECONOMY_CONFIG.numberGuess.max,
+      guessRewardPoints: ECONOMY_CONFIG.numberGuess.rewardPoints,
+      guessIntervalMs: ECONOMY_CONFIG.numberGuess.autoIntervalMs,
+      mainChatChannelId: null,
+      shopChannelId: null,
+      shopMessageId: null,
+    };
+  }
+
+  getAllGuildSettings(): Promise<GuildSettings[]> {
+    return this.repo.getAllGuildSettings();
+  }
+
+  async getGuildSettings(guildId: string): Promise<GuildSettings> {
+    const stored = await this.repo.getGuildSettings(guildId);
+    return stored ? { ...this.defaultSettings(guildId), ...stored } : this.defaultSettings(guildId);
+  }
+
+  async updateGuildSettings(
+    guildId: string,
+    patch: Partial<Omit<GuildSettings, 'guildId'>>,
+  ): Promise<GuildSettings> {
+    const current = await this.getGuildSettings(guildId);
+    const next: GuildSettings = {
+      guildId,
+      repGiverCooldownMs: patch.repGiverCooldownMs ?? current.repGiverCooldownMs,
+      repTargetCooldownMs: patch.repTargetCooldownMs ?? current.repTargetCooldownMs,
+      repRewardPoints: patch.repRewardPoints ?? current.repRewardPoints,
+      replyRepEnabled: patch.replyRepEnabled ?? current.replyRepEnabled,
+      repReactionEmoji: patch.repReactionEmoji ?? current.repReactionEmoji,
+      repLogChannelId:
+        patch.repLogChannelId === undefined ? current.repLogChannelId : patch.repLogChannelId,
+      happyHourEnabled: patch.happyHourEnabled ?? current.happyHourEnabled,
+      roomCategoryId:
+        patch.roomCategoryId === undefined ? current.roomCategoryId : patch.roomCategoryId,
+      roomMinRep: patch.roomMinRep ?? current.roomMinRep,
+      roomPrice1d: patch.roomPrice1d ?? current.roomPrice1d,
+      roomPrice7d: patch.roomPrice7d ?? current.roomPrice7d,
+      roomPrice30d: patch.roomPrice30d ?? current.roomPrice30d,
+      roomInfoChannelId:
+        patch.roomInfoChannelId === undefined ? current.roomInfoChannelId : patch.roomInfoChannelId,
+      roomInfoMessageId:
+        patch.roomInfoMessageId === undefined ? current.roomInfoMessageId : patch.roomInfoMessageId,
+      eventChannelId:
+        patch.eventChannelId === undefined ? current.eventChannelId : patch.eventChannelId,
+      eventRoleId: patch.eventRoleId === undefined ? current.eventRoleId : patch.eventRoleId,
+      guessEnabled: patch.guessEnabled ?? current.guessEnabled,
+      guessMin: patch.guessMin ?? current.guessMin,
+      guessMax: patch.guessMax ?? current.guessMax,
+      guessRewardPoints: patch.guessRewardPoints ?? current.guessRewardPoints,
+      guessIntervalMs: patch.guessIntervalMs ?? current.guessIntervalMs,
+      mainChatChannelId:
+        patch.mainChatChannelId === undefined ? current.mainChatChannelId : patch.mainChatChannelId,
+      shopChannelId:
+        patch.shopChannelId === undefined ? current.shopChannelId : patch.shopChannelId,
+      shopMessageId:
+        patch.shopMessageId === undefined ? current.shopMessageId : patch.shopMessageId,
+    };
+
+    await this.repo.upsertGuildSettings(next, this.now());
+    return next;
+  }
+
+  async getProfile(guildId: string, userId: string): Promise<UserProfile> {
+    const user = await this.repo.getUser(guildId, userId);
+    if (!user) {
+      return {
+        guildId,
+        userId,
+        repCount: 0,
+        visoPoints: 0,
+        streakCount: 0,
+        bestStreak: 0,
+        lastDailyDay: null,
+        lastRepGivenAt: null,
+      };
+    }
+    return user;
+  }
+
+  getRecentRepLogs(guildId: string, userId: string, limit = 5): Promise<RepLogEntry[]> {
+    return this.repo.getRecentRepLogs(guildId, userId, limit);
+  }
+
+  getRepTagCounts(guildId: string, userId: string): Promise<Partial<Record<RepTagKey, number>>> {
+    return this.repo.getRepTagCounts(guildId, userId);
+  }
+
+  getRecentPointTransactions(
+    guildId: string,
+    userId: string,
+    limit = 6,
+  ): Promise<PointTransactionEntry[]> {
+    return this.repo.getRecentPointTransactions(guildId, userId, limit);
+  }
+
+  spendVisoPoints(
+    guildId: string,
+    userId: string,
+    amount: number,
+    reason: string,
+  ): Promise<SpendPointsResult> {
+    return this.repo.spendVisoPoints(guildId, userId, amount, reason, this.now());
+  }
+
+  refundVisoPoints(
+    guildId: string,
+    userId: string,
+    amount: number,
+    reason: string,
+  ): Promise<number> {
+    return this.repo.addVisoPoints(guildId, userId, amount, reason, this.now());
+  }
+
+  adjustTestStats(
+    guildId: string,
+    userId: string,
+    delta: { repDelta?: number; pointsDelta?: number },
+  ): Promise<UserProfile> {
+    return this.repo.adjustTestStats(guildId, userId, delta, this.now());
+  }
+
+  resetDailyForTest(guildId: string, userId: string): Promise<void> {
+    return this.repo.resetDailyForTest(guildId, userId, this.now());
+  }
+
+  async giveRep(params: {
+    guildId: string;
+    fromUserId: string;
+    toUserId: string;
+    reason?: string;
+    tag?: RepTagKey;
+    source: RepSource;
+  }): Promise<GiveRepResult> {
+    const { guildId, fromUserId, toUserId, source } = params;
+    if (fromUserId === toUserId) {
+      return { ok: false, code: 'SELF_REP' };
+    }
+
+    const sanitizedReason = params.reason?.trim()
+      ? params.reason.trim().slice(0, ECONOMY_CONFIG.rep.maxReasonLength)
+      : null;
+    const tag = params.tag ?? null;
+    const settings = await this.getGuildSettings(guildId);
+
+    return this.repo.giveRepAtomic({
+      guildId,
+      fromUserId,
+      toUserId,
+      reason: sanitizedReason,
+      tag,
+      source,
+      giverCooldownMs: settings.repGiverCooldownMs,
+      targetCooldownMs: settings.repTargetCooldownMs,
+      rewardPoints: settings.repRewardPoints,
+      timestamp: this.now(),
+    });
+  }
+
+  awardBonusPoints(
+    guildId: string,
+    userId: string,
+    points: number,
+    reason: string,
+  ): Promise<number> {
+    return this.repo.addVisoPoints(guildId, userId, points, reason, this.now());
+  }
+
+  awardHappyHourBonus(guildId: string, userId: string, points: number): Promise<number> {
+    return this.awardBonusPoints(guildId, userId, points, 'happy_hour');
+  }
+
+  async claimDaily(guildId: string, userId: string): Promise<ClaimDailyResult> {
+    const timestamp = this.now();
+    const today = getCalendarDay(timestamp, this.timeZone);
+    const yesterday = getPreviousCalendarDay(today);
+
+    const outcome = await this.repo.claimDailyAtomic({
+      guildId,
+      userId,
+      today,
+      yesterday,
+      basePoints: ECONOMY_CONFIG.daily.basePoints,
+      streakBonusPerDay: ECONOMY_CONFIG.daily.streakBonusPerDay,
+      maxStreakBonus: ECONOMY_CONFIG.daily.maxStreakBonus,
+      milestoneIntervalDays: ECONOMY_CONFIG.daily.milestoneIntervalDays,
+      milestoneBonusPoints: ECONOMY_CONFIG.daily.milestoneBonusPoints,
+      timestamp,
+    });
+
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        code: 'ALREADY_CLAIMED',
+        remainingMs: msUntilNextDay(timestamp, this.timeZone),
+        streakCount: outcome.streakCount,
+      };
+    }
+
+    return outcome;
+  }
+
+  getLeaderboard(
+    guildId: string,
+    category: LeaderboardCategory,
+    limit = 10,
+  ): Promise<LeaderboardEntry[]> {
+    return this.repo.getLeaderboard(guildId, category, limit);
+  }
+}

@@ -1,0 +1,191 @@
+import { Events } from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
+import { ECONOMY_CONFIG } from '../config/economy.js';
+import type { BotEvent } from '../types/command.js';
+import { buildNumberGuessWinCard } from '../utils/eventUi.js';
+import { logger } from '../utils/logger.js';
+import { dispatchRepLog } from '../utils/repLog.js';
+import { parseRepReply } from '../utils/repParser.js';
+import { formatDurationTr } from '../utils/time.js';
+import {
+  buildHappyHourEndCard,
+  buildHappyHourStartCard,
+  buildInfoCard,
+  buildRepCard,
+  UI_COLORS,
+  v2Payload,
+} from '../utils/ui.js';
+
+export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
+  name: Events.MessageCreate,
+  async execute(message) {
+    if (message.author.bot || !message.inGuild()) {
+      return;
+    }
+
+    const client = message.client as VisoClient;
+    const settings = await client.engagement.getGuildSettings(message.guildId);
+
+    // 1. Number Guess Event handling (when active in this channel)
+    const guessOutcome = await client.numberGuess.handleGuess({
+      guildId: message.guildId,
+      channelId: message.channelId,
+      userId: message.author.id,
+      content: message.content,
+    });
+
+    if (guessOutcome.type === 'won') {
+      await message.react('🎉').catch(() => {});
+      const winCard = buildNumberGuessWinCard({
+        winnerId: message.author.id,
+        secret: guessOutcome.secret,
+        attempts: guessOutcome.attempts,
+        rewardPoints: guessOutcome.rewardPoints,
+        totalVisoPoints: guessOutcome.totalVisoPoints,
+      });
+      await message.reply({
+        ...v2Payload(winCard),
+        allowedMentions: { users: [message.author.id] },
+      });
+    } else if (guessOutcome.type === 'higher') {
+      await message.react('⬆️').catch(() => {});
+    } else if (guessOutcome.type === 'lower') {
+      await message.react('⬇️').catch(() => {});
+    } else if (guessOutcome.type === 'cooldown') {
+      await message.react('⏳').catch(() => {});
+    }
+
+    // 2. Happy Hour tracking & rewards
+    if (settings.happyHourEnabled) {
+      const outcome = await client.happyHour.handleMessage({
+        guildId: message.guildId,
+        channelId: message.channelId,
+        userId: message.author.id,
+        onEnd: (winnerIds) => {
+          const endCard = buildHappyHourEndCard({
+            winnerIds,
+            rewardPoints: ECONOMY_CONFIG.happyHour.rewardPoints,
+          });
+          void message.channel
+            .send({
+              ...v2Payload(endCard),
+              allowedMentions: { users: winnerIds },
+            })
+            .catch((err: unknown) => {
+              logger.warn(
+                { err, channelId: message.channelId },
+                'Failed to send Happy Hour end card',
+              );
+            });
+        },
+      });
+
+      if (outcome.type === 'started') {
+        const startCard = buildHappyHourStartCard({
+          endsAtMs: outcome.endsAtMs,
+          rewardPoints: outcome.rewardPoints,
+          triggerCount: outcome.triggerCount,
+        });
+        await message.channel.send(v2Payload(startCard)).catch((err: unknown) => {
+          logger.warn(
+            { err, channelId: message.channelId },
+            'Failed to send Happy Hour start card',
+          );
+        });
+      } else if (outcome.type === 'rewarded') {
+        await message.react('💎').catch(() => {});
+      }
+    }
+
+    // 3. Reply-based Rep (+1, +rep, teşekkürler, sağol, etc.)
+    if (!settings.replyRepEnabled || !message.reference?.messageId) {
+      return;
+    }
+
+    const parsed = parseRepReply(message.content);
+    if (!parsed) return;
+
+    const targetMessage = await message.fetchReference().catch(() => null);
+    if (!targetMessage || targetMessage.author.bot) return;
+
+    if (targetMessage.author.id === message.author.id) {
+      if (parsed.explicit) {
+        const card = buildInfoCard({
+          title: '🚫 Kendine Rep Verilemez',
+          description: 'Kendi mesajına rep veremezsin.',
+          color: UI_COLORS.rose,
+        });
+        await message.reply({
+          ...v2Payload(card),
+          allowedMentions: { repliedUser: false },
+        });
+      }
+      return;
+    }
+
+    const result = await client.engagement.giveRep({
+      guildId: message.guildId,
+      fromUserId: message.author.id,
+      toUserId: targetMessage.author.id,
+      ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}),
+      source: 'reply',
+    });
+
+    if (!result.ok) {
+      if (parsed.explicit && result.remainingMs) {
+        const remaining = formatDurationTr(result.remainingMs);
+        const description =
+          result.code === 'TARGET_COOLDOWN'
+            ? `<@${targetMessage.author.id}> kullanıcısına tekrar rep verebilmek için **${remaining}** beklemelisin.`
+            : `Tekrar rep verebilmek için **${remaining}** beklemelisin.`;
+
+        const card = buildInfoCard({
+          title: '⏳ Rep Bekleme Süresi',
+          description,
+          color: UI_COLORS.amber,
+        });
+        await message.reply({
+          ...v2Payload(card),
+          allowedMentions: { repliedUser: false, users: [] },
+        });
+      }
+      return;
+    }
+
+    await message.react(settings.repReactionEmoji).catch(() => {});
+
+    const repCard = buildRepCard({
+      fromUserId: message.author.id,
+      toUserId: targetMessage.author.id,
+      toAvatarUrl: targetMessage.author.displayAvatarURL(),
+      awardedPoints: result.awardedPoints,
+      recipientRepCount: result.recipientRepCount,
+      recipientVisoPoints: result.recipientVisoPoints,
+      reason: parsed.explicit ? result.reason : null,
+      tag: result.tag,
+      sourceLabel: 'Yanıtla Rep • İpucu: /rep ile kategori seçerek de verebilirsin',
+      includeProfileButton: true,
+    });
+
+    await message.reply({
+      ...v2Payload(repCard),
+      allowedMentions: { repliedUser: false, users: [targetMessage.author.id] },
+    });
+
+    await dispatchRepLog({
+      client,
+      logChannelId: settings.repLogChannelId,
+      fromUser: message.author,
+      toUser: targetMessage.author,
+      awardedPoints: result.awardedPoints,
+      recipientRepCount: result.recipientRepCount,
+      recipientVisoPoints: result.recipientVisoPoints,
+      reason: result.reason,
+      tag: result.tag,
+      sourceChannelId: message.channelId,
+      sourceLabel: 'Kaynak: Mesaj Yanıtı',
+    });
+  },
+};
+
+export default messageCreateEvent;

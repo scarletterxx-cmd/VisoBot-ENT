@@ -1,0 +1,179 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  rep_count INTEGER NOT NULL DEFAULT 0,
+  viso_points INTEGER NOT NULL DEFAULT 0,
+  streak_count INTEGER NOT NULL DEFAULT 0,
+  best_streak INTEGER NOT NULL DEFAULT 0,
+  last_daily_day TEXT,
+  last_rep_given_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS rep_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id TEXT NOT NULL,
+  from_user_id TEXT NOT NULL,
+  to_user_id TEXT NOT NULL,
+  reason TEXT,
+  tag TEXT,
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rep_logs_target
+  ON rep_logs (guild_id, to_user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_rep_logs_pair
+  ON rep_logs (guild_id, from_user_id, to_user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS point_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_point_transactions_user
+  ON point_transactions (guild_id, user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS guild_settings (
+  guild_id TEXT PRIMARY KEY,
+  rep_giver_cooldown_ms INTEGER NOT NULL,
+  rep_target_cooldown_ms INTEGER NOT NULL,
+  rep_reward_points INTEGER NOT NULL,
+  reply_rep_enabled INTEGER NOT NULL DEFAULT 1,
+  rep_reaction_emoji TEXT NOT NULL DEFAULT '⭐',
+  rep_log_channel_id TEXT,
+  happy_hour_enabled INTEGER NOT NULL DEFAULT 1,
+  room_category_id TEXT,
+  room_min_rep INTEGER NOT NULL DEFAULT 10,
+  room_price_1d INTEGER NOT NULL DEFAULT 10,
+  room_price_7d INTEGER NOT NULL DEFAULT 60,
+  room_price_30d INTEGER NOT NULL DEFAULT 200,
+  room_info_channel_id TEXT,
+  room_info_message_id TEXT,
+  event_channel_id TEXT,
+  event_role_id TEXT,
+  guess_enabled INTEGER NOT NULL DEFAULT 1,
+  guess_min INTEGER NOT NULL DEFAULT 1,
+  guess_max INTEGER NOT NULL DEFAULT 100,
+  guess_reward_points INTEGER NOT NULL DEFAULT 10,
+  guess_interval_ms INTEGER NOT NULL DEFAULT 1800000,
+  main_chat_channel_id TEXT,
+  shop_channel_id TEXT,
+  shop_message_id TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shop_items (
+  guild_id TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  category TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  price INTEGER NOT NULL,
+  duration_days INTEGER,
+  role_id TEXT,
+  perm_key TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, item_key)
+);
+
+CREATE TABLE IF NOT EXISTS user_purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  category TEXT NOT NULL,
+  role_id TEXT,
+  channel_id TEXT,
+  perm_key TEXT,
+  expires_at INTEGER,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_purchases_active
+  ON user_purchases (guild_id, user_id, active);
+
+CREATE INDEX IF NOT EXISTS idx_user_purchases_expiry
+  ON user_purchases (active, expires_at);
+
+CREATE TABLE IF NOT EXISTS private_rooms (
+  channel_id TEXT PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  channel_name TEXT NOT NULL,
+  user_limit INTEGER NOT NULL DEFAULT 0,
+  is_locked INTEGER NOT NULL DEFAULT 0,
+  is_hidden INTEGER NOT NULL DEFAULT 0,
+  banned_user_ids TEXT NOT NULL DEFAULT '[]',
+  allowed_user_ids TEXT NOT NULL DEFAULT '[]',
+  control_message_id TEXT,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (guild_id, owner_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_private_rooms_guild_expiry
+  ON private_rooms (guild_id, expires_at ASC);
+`;
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!columns.some((col) => col.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
+/**
+ * Opens an SQLite database (or `:memory:` for tests) and ensures all schema tables exist.
+ */
+export function createDatabase(dbPath: string): DatabaseSync {
+  if (dbPath !== ':memory:') {
+    mkdirSync(path.dirname(dbPath), { recursive: true });
+  }
+
+  const db = new DatabaseSync(dbPath);
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(SCHEMA_SQL);
+
+  // Safe migrations for existing databases
+  ensureColumn(db, 'rep_logs', 'tag', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'happy_hour_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'room_category_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'room_min_rep', 'INTEGER NOT NULL DEFAULT 10');
+  ensureColumn(db, 'guild_settings', 'room_price_1d', 'INTEGER NOT NULL DEFAULT 10');
+  ensureColumn(db, 'guild_settings', 'room_price_7d', 'INTEGER NOT NULL DEFAULT 60');
+  ensureColumn(db, 'guild_settings', 'room_price_30d', 'INTEGER NOT NULL DEFAULT 200');
+  ensureColumn(db, 'guild_settings', 'room_info_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'room_info_message_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'event_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'event_role_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'guess_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'guess_min', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'guess_max', 'INTEGER NOT NULL DEFAULT 100');
+  ensureColumn(db, 'guild_settings', 'guess_reward_points', 'INTEGER NOT NULL DEFAULT 10');
+  ensureColumn(db, 'guild_settings', 'guess_interval_ms', 'INTEGER NOT NULL DEFAULT 1800000');
+  ensureColumn(db, 'guild_settings', 'main_chat_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'shop_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'shop_message_id', 'TEXT');
+
+  return db;
+}

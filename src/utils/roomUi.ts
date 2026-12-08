@@ -1,0 +1,414 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  StringSelectMenuBuilder,
+  TextDisplayBuilder,
+  ThumbnailBuilder,
+  UserSelectMenuBuilder,
+} from 'discord.js';
+import { ECONOMY_CONFIG } from '../config/economy.js';
+import type { GuildSettings } from '../services/engagementService.js';
+import type { PrivateRoom } from '../services/privateRoomService.js';
+import { UI_COLORS } from './ui.js';
+
+function sep(divider = true): SeparatorBuilder {
+  return new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(divider);
+}
+
+export function buildRoomShopCard(params: {
+  userId: string;
+  repCount: number;
+  visoPoints: number;
+  settings: GuildSettings;
+}): ContainerBuilder {
+  const { settings, repCount, visoPoints } = params;
+  const repMet = repCount >= settings.roomMinRep;
+  const categoryStatus = settings.roomCategoryId
+    ? `<#${settings.roomCategoryId}>`
+    : '`Ayarlanmamış (/oda-ayar kategori)`';
+
+  const container = new ContainerBuilder()
+    .setAccentColor(repMet ? UI_COLORS.brand : UI_COLORS.amber)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## 🎙️ Özel Oda Mağazası`,
+          `Sana özel kilitlenebilir, gizlenebilir ve süresi boyunca **asla silinmeyen** özel ses kanalı kirala!`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> ⭐ **Rep Gereksinimi:** \`${repCount} / ${settings.roomMinRep}\` ${repMet ? '✅ Uygun (Rep harcanmaz)' : '❌ Yetersiz'}`,
+          `> 💎 **Bakiyen:** \`${visoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 📁 **Oda Kategorisi:** ${categoryStatus}`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**📦 Süre Paketleri**`,
+          `• **1 Günlük:** \`${settings.roomPrice1d} ${ECONOMY_CONFIG.currencyName}\``,
+          `• **7 Günlük:** \`${settings.roomPrice7d} ${ECONOMY_CONFIG.currencyName}\``,
+          `• **30 Günlük:** \`${settings.roomPrice30d} ${ECONOMY_CONFIG.currencyName}\``,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('oda-buy:1')
+          .setLabel(`1 Gün (${settings.roomPrice1d} VP)`)
+          .setEmoji('⚡')
+          .setStyle(ButtonStyle.Primary)
+          .setDisabled(!repMet || visoPoints < settings.roomPrice1d || !settings.roomCategoryId),
+        new ButtonBuilder()
+          .setCustomId('oda-buy:7')
+          .setLabel(`7 Gün (${settings.roomPrice7d} VP)`)
+          .setEmoji('🔥')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(!repMet || visoPoints < settings.roomPrice7d || !settings.roomCategoryId),
+        new ButtonBuilder()
+          .setCustomId('oda-buy:30')
+          .setLabel(`30 Gün (${settings.roomPrice30d} VP)`)
+          .setEmoji('👑')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(!repMet || visoPoints < settings.roomPrice30d || !settings.roomCategoryId),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Odalar boş kalsa bile süresi dolana kadar silinmez. Süreyi `/oda uzat` ile uzatabilirsin.',
+      ),
+    );
+
+  return container;
+}
+
+export function buildRoomControlPanel(
+  room: PrivateRoom,
+  ownerAvatarUrl?: string,
+): ContainerBuilder {
+  const expiresUnix = Math.floor(room.expiresAt / 1000);
+  const lockLabel = room.isLocked ? '🔒 Kilitli' : '🔓 Açık';
+  const visibilityLabel = room.isHidden ? '🙈 Gizli' : '👁️ Herkese Açık';
+  const limitLabel = room.userLimit === 0 ? 'Limitsiz' : `${room.userLimit} kişi`;
+
+  const headerLines = [
+    `## 🎛️ Özel Oda Kontrol Paneli`,
+    `<#${room.channelId}> kanalı için yönetim merkezi`,
+  ];
+
+  const container = new ContainerBuilder().setAccentColor(
+    room.isLocked ? UI_COLORS.rose : room.isHidden ? UI_COLORS.purple : UI_COLORS.brand,
+  );
+
+  if (ownerAvatarUrl) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(ownerAvatarUrl)),
+    );
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')));
+  }
+
+  container
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 👑 **Oda Sahibi:** <@${room.ownerId}>`,
+          `> 🏷️ **Oda İsmi:** \`${room.channelName}\``,
+          `> 📊 **Durum:** ${lockLabel}  •  ${visibilityLabel}  •  👥 **Limit:** \`${limitLabel}\``,
+          `> 🛡️ **Özel İzinli:** \`${room.allowedUserIds.length}\`  •  🚫 **Engellenen:** \`${room.bannedUserIds.length}\``,
+          `> ⏳ **Bitiş Süresi:** <t:${expiresUnix}:R> (<t:${expiresUnix}:f>)`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:rename:${room.channelId}`)
+          .setLabel('Oda İsmini Değiştir')
+          .setEmoji('📝')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:limit:${room.channelId}`)
+          .setLabel('Kullanıcı Limiti')
+          .setEmoji('👥')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:lock:${room.channelId}`)
+          .setLabel(room.isLocked ? 'Kilidi Aç' : 'Odayı Kilitle')
+          .setEmoji('🔒')
+          .setStyle(room.isLocked ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:hide:${room.channelId}`)
+          .setLabel(room.isHidden ? 'Herkese Açık' : 'Gizle')
+          .setEmoji('👁️')
+          .setStyle(room.isHidden ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:allow:${room.channelId}`)
+          .setLabel('Kullanıcı Ekle')
+          .setEmoji('➕')
+          .setStyle(ButtonStyle.Success),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:kick:${room.channelId}`)
+          .setLabel('Kullanıcı Çıkar')
+          .setEmoji('➖')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:banmenu:${room.channelId}`)
+          .setLabel('Kullanıcı Engelle')
+          .setEmoji('🚫')
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(`oda:transfer:${room.channelId}`)
+          .setLabel('Sahipliği Devret')
+          .setEmoji('👑')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:delete_ask:${room.channelId}`)
+          .setLabel('Odayı Sil')
+          .setEmoji('🗑️')
+          .setStyle(ButtonStyle.Danger),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Bu panel yalnızca oda sahibi tarafından kullanılabilir. Süre uzatmak için: `/oda uzat`',
+      ),
+    );
+
+  return container;
+}
+
+export function buildRoomUserSelectCard(params: {
+  title: string;
+  description: string;
+  customId: string;
+  placeholder: string;
+  color?: number;
+}): ContainerBuilder {
+  return new ContainerBuilder()
+    .setAccentColor(params.color ?? UI_COLORS.brand)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${params.title}`))
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(params.description))
+    .addActionRowComponents(
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId(params.customId)
+          .setPlaceholder(params.placeholder)
+          .setMinValues(1)
+          .setMaxValues(1),
+      ),
+    );
+}
+
+export function buildRoomBanPickerCard(
+  room: PrivateRoom,
+  bannedLabels: Array<{ id: string; label: string }>,
+): ContainerBuilder {
+  const container = new ContainerBuilder()
+    .setAccentColor(UI_COLORS.rose)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 🚫 Engelleme Yönetimi`))
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        bannedLabels.length > 0
+          ? `Odadan engellemek istediğin üyeyi seç veya aşağıdaki listeden mevcut bir engeli kaldır.\n> **Engelli Üye Sayısı:** \`${bannedLabels.length}\``
+          : 'Odadan engellemek istediğin üyeyi aşağıdan seç. Engellenen üye odayı göremez ve katılamaz.',
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId(`oda-select:ban:${room.channelId}`)
+          .setPlaceholder('Engellenecek kullanıcıyı seç')
+          .setMinValues(1)
+          .setMaxValues(1),
+      ),
+    );
+
+  if (bannedLabels.length > 0) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`oda-select:unban:${room.channelId}`)
+          .setPlaceholder('Engeli kaldırılacak kullanıcıyı seç')
+          .setMinValues(1)
+          .setMaxValues(1)
+          .addOptions(
+            bannedLabels.slice(0, 25).map((item) => ({
+              label: item.label.slice(0, 100),
+              value: item.id,
+              description: `Kullanıcı ID: ${item.id}`,
+              emoji: '🔓',
+            })),
+          ),
+      ),
+    );
+  }
+
+  return container;
+}
+
+export function buildRoomDeleteConfirmCard(room: PrivateRoom): ContainerBuilder {
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.rose)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `### 🗑️ Odayı Silmek İstediğine Emin misin?`,
+          `<#${room.channelId}> (\`${room.channelName}\`) kanalı kalıcı olarak silinecek ve kalan süre iade edilmeyecektir.`,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:delete_confirm:${room.channelId}`)
+          .setLabel('Evet, Odayı Sil')
+          .setEmoji('🗑️')
+          .setStyle(ButtonStyle.Danger),
+      ),
+    );
+}
+
+export function buildRoomConfigCard(settings: GuildSettings): ContainerBuilder {
+  const categoryText = settings.roomCategoryId
+    ? `<#${settings.roomCategoryId}>`
+    : '`Ayarlı değil (/oda-ayar kategori)`';
+  const infoChannelText = settings.roomInfoChannelId
+    ? `<#${settings.roomInfoChannelId}>`
+    : '`Ayarlı değil (/oda-ayar bilgilendirme)`';
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.brand)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [`## ⚙️ Özel Oda Sistemi Ayarları`, `Sunucu için yapılandırılmış özel oda kuralları:`].join(
+          '\n',
+        ),
+      ),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 📁 **Özel Oda Kategorisi:** ${categoryText}`,
+          `> 📢 **Bilgilendirme Kanalı:** ${infoChannelText}`,
+          `> ⭐ **Minimum Rep Şartı:** \`${settings.roomMinRep} Rep\` (Harcanmaz, sadece şart)`,
+          `> 💎 **1 Günlük Fiyat:** \`${settings.roomPrice1d} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 💎 **7 Günlük Fiyat:** \`${settings.roomPrice7d} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 💎 **30 Günlük Fiyat:** \`${settings.roomPrice30d} ${ECONOMY_CONFIG.currencyName}\``,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Ayarlamak için `/oda-ayar kategori`, `/oda-ayar fiyat` ve `/oda-ayar bilgilendirme` komutlarını kullan.',
+      ),
+    );
+}
+
+export function buildRoomInfoGuideCard(
+  settings: GuildSettings,
+  guildIconUrl?: string,
+): ContainerBuilder {
+  const headerText = [
+    `# 🎙️ Özel Ses Odaları Rehberi`,
+    `Sadece sana özel, kilitlenebilir veya gizli yapabileceğin **süreli özel ses odanı** hemen kirala!`,
+  ].join('\n');
+
+  const container = new ContainerBuilder().setAccentColor(UI_COLORS.brand);
+
+  if (guildIconUrl) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(guildIconUrl)),
+    );
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText));
+  }
+
+  container
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**📌 Giriş Şartı & Paketler**`,
+          `> ⭐ **Minimum Rep:** \`${settings.roomMinRep} Rep\` *(Rep harcanmaz, yalnızca gereksinimdir)*`,
+          `> ⚡ **1 Günlük:** \`${settings.roomPrice1d} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 🔥 **7 Günlük:** \`${settings.roomPrice7d} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 👑 **30 Günlük:** \`${settings.roomPrice30d} ${ECONOMY_CONFIG.currencyName}\``,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**💎 ${ECONOMY_CONFIG.currencyName} & Rep Nasıl Kazanılır?**`,
+          `• \`/gunluk\` — Her gün **+1 ${ECONOMY_CONFIG.currencyName}** *(7. günde +2 bonus)*`,
+          `• \`/rep\` veya mesaja \`+1\` / \`+rep\` / \`teşekkür\` yanıtı — **+1 Rep** & **+${settings.repRewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
+          `• **Happy Hour** — Sohbette 1 dk içinde 5 farklı kişi yazarsa başlar; yazanlara **+${ECONOMY_CONFIG.happyHour.rewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
+          `• **Sayı Tahmini Etkinliği** — Etkinlik sohbetinde gizli sayıyı ilk bilen **+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}** kazanır`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**🎛️ Oda Özellikleri**`,
+          `• Odalar **boş kalsa bile süresi dolana kadar silinmez**; aynı anda 1 oda sahibi olabilirsin.`,
+          `• Panelden isim, limit, kilit, gizlilik, kullanıcı ekleme/çıkarma/engelleme ve devir işlemlerini tek tıkla yönetebilirsin.`,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('oda-info:shop')
+          .setLabel('Özel Oda Mağazası')
+          .setEmoji('🎙️')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('oda-info:panel')
+          .setLabel('Odamı Yönet')
+          .setEmoji('🎛️')
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId('oda-info:profile')
+          .setLabel('Rep & Bakiyem')
+          .setEmoji('👤')
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Aşağıdaki butonlardan mağazayı açabilir veya `/oda ac` · `/oda panel` · `/oda uzat` komutlarını kullanabilirsin.',
+      ),
+    );
+
+  return container;
+}

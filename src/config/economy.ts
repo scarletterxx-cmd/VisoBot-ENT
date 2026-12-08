@@ -1,0 +1,102 @@
+export type RepTagKey = 'yardim' | 'eglence' | 'guvenilir' | 'aktif';
+
+export interface RepTagMeta {
+  key: RepTagKey;
+  emoji: string;
+  label: string;
+}
+
+export const REP_TAGS: Record<RepTagKey, RepTagMeta> = {
+  yardim: { key: 'yardim', emoji: '🧠', label: 'Yardımsever' },
+  eglence: { key: 'eglence', emoji: '😂', label: 'Eğlenceli' },
+  guvenilir: { key: 'guvenilir', emoji: '🤝', label: 'Güvenilir' },
+  aktif: { key: 'aktif', emoji: '🔥', label: 'Aktif & Destek' },
+};
+
+export interface RepRank {
+  minRep: number;
+  title: string;
+  emoji: string;
+}
+
+export const REP_RANKS: readonly RepRank[] = [
+  { minRep: 75, title: 'Topluluk Efsanesi', emoji: '💠' },
+  { minRep: 35, title: 'Topluluk İkonu', emoji: '👑' },
+  { minRep: 15, title: 'Güvenilir İsim', emoji: '🛡️' },
+  { minRep: 5, title: 'Sevilen Üye', emoji: '⭐' },
+  { minRep: 0, title: 'Yeni Yüz', emoji: '🌱' },
+];
+
+export function getRepRank(repCount: number): RepRank {
+  return REP_RANKS.find((rank) => repCount >= rank.minRep) ?? REP_RANKS[REP_RANKS.length - 1]!;
+}
+
+export const ECONOMY_CONFIG = {
+  currencyName: 'VisoPuan',
+  rep: {
+    /** Default minimum time before a user can give rep to anyone again (2 hours). */
+    giverCooldownMs: 2 * 60 * 60 * 1000,
+    /** Default minimum time before giving rep to the exact same user again (24 hours). */
+    sameTargetCooldownMs: 24 * 60 * 60 * 1000,
+    /** Default VisoPuan awarded to the rep recipient. */
+    recipientVisoPoints: 3,
+    /** Max length for optional rep reason. */
+    maxReasonLength: 160,
+    /** Default reaction emoji on reply-triggered rep. */
+    defaultReactionEmoji: '⭐',
+  },
+  daily: {
+    /** Base daily VisoPuan reward (+1 so VisoPuan stays scarce). */
+    basePoints: 1,
+    /** Regular days give strictly +1 unless hitting a milestone. */
+    streakBonusPerDay: 0,
+    /** Cap for regular streak bonus. */
+    maxStreakBonus: 0,
+    /** Every N days of streak grants a milestone bonus. */
+    milestoneIntervalDays: 7,
+    /** Extra VisoPuan awarded on 7-day milestones. */
+    milestoneBonusPoints: 2,
+  },
+  happyHour: {
+    /** Distinct users required in a channel within triggerWindowMs. */
+    triggerUniqueUsers: 5,
+    /** Sliding window to detect 5 distinct chatters (1 minute). */
+    triggerWindowMs: 60 * 1000,
+    /** Duration of active Happy Hour (1 minute). */
+    durationMs: 60 * 1000,
+    /** VisoPuan earned once per participant chatting during Happy Hour. */
+    rewardPoints: 5,
+    /** Cooldown after a Happy Hour ends before another can trigger in the same channel. */
+    cooldownMs: 10 * 60 * 1000,
+  },
+  privateRooms: {
+    /** Minimum Rep required to rent/open a private voice room (not consumed). */
+    minRepRequired: 10,
+    /** Default VisoPuan prices for 1 / 7 / 30 day rentals. */
+    prices: {
+      1: 10,
+      7: 60,
+      30: 200,
+    } as Record<1 | 7 | 30, number>,
+    /** Maximum voice channel name length allowed by Discord. */
+    maxNameLength: 100,
+  },
+  numberGuess: {
+    min: 1,
+    max: 100,
+    rewardPoints: 10,
+    roundDurationMs: 2 * 60 * 1000,
+    autoIntervalMs: 30 * 60 * 1000,
+    guessCooldownMs: 2500,
+  },
+  shop: {
+    defaultColorPrice: 25,
+    defaultColorDurationDays: 30,
+    defaultSpecialRolePrice: 150,
+    defaultAttachFilesPrice: 40,
+    defaultExternalStickersPrice: 35,
+    defaultPermDurationDays: 30,
+  },
+} as const;
+
+export type RoomDurationDays = 1 | 7 | 30;

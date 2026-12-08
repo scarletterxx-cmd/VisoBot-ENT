@@ -1,0 +1,510 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  MessageFlags,
+  SectionBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
+  ThumbnailBuilder,
+} from 'discord.js';
+import { ECONOMY_CONFIG, getRepRank, REP_TAGS, type RepTagKey } from '../config/economy.js';
+import type {
+  GuildSettings,
+  LeaderboardCategory,
+  LeaderboardEntry,
+  PointTransactionEntry,
+  RepLogEntry,
+  UserProfile,
+} from '../services/engagementService.js';
+import { formatDurationTr } from './time.js';
+
+export const UI_COLORS = {
+  brand: 0x5865f2,
+  gold: 0xf1c40f,
+  emerald: 0x2ecc71,
+  amber: 0xe67e22,
+  rose: 0xe74c3c,
+  cyan: 0x00b8d9,
+  purple: 0x9b59b6,
+} as const;
+
+export function v2Payload(container: ContainerBuilder, ephemeral = false) {
+  return {
+    components: [container],
+    flags: ephemeral
+      ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+      : MessageFlags.IsComponentsV2,
+  };
+}
+
+function separator(divider = true): SeparatorBuilder {
+  return new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(divider);
+}
+
+export function buildInfoCard(options: {
+  title: string;
+  description: string;
+  color?: number;
+  footer?: string;
+}): ContainerBuilder {
+  const container = new ContainerBuilder()
+    .setAccentColor(options.color ?? UI_COLORS.brand)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### ${options.title}`))
+    .addSeparatorComponents(separator())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(options.description));
+
+  if (options.footer) {
+    container
+      .addSeparatorComponents(separator(false))
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${options.footer}`));
+  }
+
+  return container;
+}
+
+export function buildProgressBar(current: number, total: number, length = 7): string {
+  const safeTotal = Math.max(1, total);
+  const clamped = Math.max(0, Math.min(safeTotal, current));
+  const filled = Math.round((clamped / safeTotal) * length);
+  return `${'🟩'.repeat(filled)}${'⬛'.repeat(Math.max(0, length - filled))}`;
+}
+
+export function buildRepCard(params: {
+  fromUserId: string;
+  toUserId: string;
+  toAvatarUrl?: string;
+  awardedPoints: number;
+  recipientRepCount: number;
+  recipientVisoPoints: number;
+  reason: string | null;
+  tag?: RepTagKey | null;
+  sourceLabel?: string;
+  includeProfileButton?: boolean;
+}): ContainerBuilder {
+  const rank = getRepRank(params.recipientRepCount);
+  const tagMeta = params.tag ? REP_TAGS[params.tag] : null;
+
+  const headerLines = [
+    `## ⭐ Rep Kazandırıldı!`,
+    `<@${params.toUserId}>, <@${params.fromUserId}> tarafından takdir edildi!`,
+  ];
+
+  const container = new ContainerBuilder().setAccentColor(UI_COLORS.gold);
+
+  if (params.toAvatarUrl) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(params.toAvatarUrl)),
+    );
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')));
+  }
+
+  container.addSeparatorComponents(separator());
+
+  const statsLines = [
+    `> **Kazanılan:** \`+1 Rep\`  •  \`+${params.awardedPoints} ${ECONOMY_CONFIG.currencyName}\``,
+    `> **Rütbe:** ${rank.emoji} **${rank.title}**`,
+    `> **Yeni Bakiye:** ⭐ \`${params.recipientRepCount} Rep\`  •  💎 \`${params.recipientVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+  ];
+
+  if (tagMeta) {
+    statsLines.push(`> **Kategori:** ${tagMeta.emoji} ${tagMeta.label}`);
+  }
+  if (params.reason) {
+    statsLines.push(`> **Sebep:** *${params.reason}*`);
+  }
+
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(statsLines.join('\n')));
+
+  if (params.includeProfileButton) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`profil:${params.toUserId}:preview`)
+          .setLabel('Profili Gör')
+          .setEmoji('👤')
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    );
+  }
+
+  if (params.sourceLabel) {
+    container
+      .addSeparatorComponents(separator(false))
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${params.sourceLabel}`));
+  }
+
+  return container;
+}
+
+export function buildDailyCard(params: {
+  userId: string;
+  avatarUrl?: string;
+  basePoints: number;
+  milestoneBonus: number;
+  totalAwarded: number;
+  newStreak: number;
+  bestStreak: number;
+  totalVisoPoints: number;
+}): ContainerBuilder {
+  const interval = ECONOMY_CONFIG.daily.milestoneIntervalDays;
+  const cycleProgress = params.newStreak % interval === 0 ? interval : params.newStreak % interval;
+  const daysRemaining = interval - cycleProgress;
+  const progressBar = buildProgressBar(cycleProgress, interval, interval);
+
+  const headerText = [
+    `## 🔥 Günlük Ödül Alındı!`,
+    `<@${params.userId}> bugünkü serisini devam ettirdi.`,
+  ].join('\n');
+
+  const container = new ContainerBuilder().setAccentColor(
+    params.milestoneBonus > 0 ? UI_COLORS.gold : UI_COLORS.emerald,
+  );
+
+  if (params.avatarUrl) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(params.avatarUrl)),
+    );
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(headerText));
+  }
+
+  container.addSeparatorComponents(separator());
+
+  const rewardLines = [
+    `> **Günlük Kazanç:** \`+${params.basePoints} ${ECONOMY_CONFIG.currencyName}\``,
+  ];
+  if (params.milestoneBonus > 0) {
+    rewardLines.push(
+      `> **🎉 ${params.newStreak}. Gün Dönüm Noktası Bonusu:** \`+${params.milestoneBonus} ${ECONOMY_CONFIG.currencyName}\``,
+    );
+  }
+  rewardLines.push(
+    `> **Toplam Kazanç:** **+${params.totalAwarded} ${ECONOMY_CONFIG.currencyName}**`,
+    `> **Toplam Bakiye:** 💎 \`${params.totalVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+  );
+
+  container
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(rewardLines.join('\n')))
+    .addSeparatorComponents(separator(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**Seri İlerlemesi:** \`${params.newStreak} gün\` (En İyi: \`${params.bestStreak} gün\`)`,
+          `${progressBar}  \`${cycleProgress}/${interval}\``,
+          daysRemaining === 0
+            ? `-# 🌟 ${interval} günlük bonus açıldı! Yarın yeni döngü başlıyor.`
+            : `-# 🎯 Sonraki +${ECONOMY_CONFIG.daily.milestoneBonusPoints} ${ECONOMY_CONFIG.currencyName} bonusuna **${daysRemaining} gün** kaldı.`,
+        ].join('\n'),
+      ),
+    );
+
+  return container;
+}
+
+export function buildProfileCard(params: {
+  username: string;
+  avatarUrl: string;
+  profile: UserProfile;
+  recentReps: RepLogEntry[];
+  recentTransactions: PointTransactionEntry[];
+  tagCounts: Partial<Record<RepTagKey, number>>;
+  activeTab: 'reps' | 'points';
+}): ContainerBuilder {
+  const rank = getRepRank(params.profile.repCount);
+  const interval = ECONOMY_CONFIG.daily.milestoneIntervalDays;
+  const cycleDay =
+    params.profile.streakCount === 0
+      ? 0
+      : params.profile.streakCount % interval === 0
+        ? interval
+        : params.profile.streakCount % interval;
+
+  const tagSummary = (Object.keys(REP_TAGS) as RepTagKey[])
+    .map((key) => {
+      const count = params.tagCounts[key] ?? 0;
+      return count > 0 ? `${REP_TAGS[key].emoji} \`${count}\`` : null;
+    })
+    .filter((v): v is string => v !== null)
+    .join('  •  ');
+
+  const summaryLines = [
+    `## ${rank.emoji} ${params.username}`,
+    `**Rütbe:** ${rank.title}`,
+    `⭐ **Rep:** \`${params.profile.repCount}\`   •   💎 **${ECONOMY_CONFIG.currencyName}:** \`${params.profile.visoPoints}\``,
+    `🔥 **Seri:** \`${params.profile.streakCount} gün\` (En iyi: \`${params.profile.bestStreak}\`) ${buildProgressBar(cycleDay, interval, interval)}`,
+  ];
+
+  if (tagSummary) {
+    summaryLines.push(`**Rozet Dağılımı:** ${tagSummary}`);
+  }
+
+  const container = new ContainerBuilder()
+    .setAccentColor(UI_COLORS.brand)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(summaryLines.join('\n')))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(params.avatarUrl)),
+    )
+    .addSeparatorComponents(separator());
+
+  if (params.activeTab === 'reps') {
+    const repLines =
+      params.recentReps.length > 0
+        ? params.recentReps.map((entry) => {
+            const unix = Math.floor(entry.createdAt / 1000);
+            const tagBadge = entry.tag ? `${REP_TAGS[entry.tag].emoji} ` : '';
+            const reasonText = entry.reason ? ` — *${entry.reason}*` : '';
+            return `• ${tagBadge}<@${entry.fromUserId}> (<t:${unix}:R>)${reasonText}`;
+          })
+        : ['Henüz rep alınmamış. Sohbette yardım ederek veya `/rep` ile kazanabilirsin!'];
+
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`**📋 Son Alınan Repler**\n${repLines.join('\n')}`),
+    );
+  } else {
+    const txLines =
+      params.recentTransactions.length > 0
+        ? params.recentTransactions.map((tx) => {
+            const unix = Math.floor(tx.createdAt / 1000);
+            const sign = tx.amount >= 0 ? `+${tx.amount}` : `${tx.amount}`;
+            return `• \`${sign} ${ECONOMY_CONFIG.currencyName}\` — ${formatTransactionReason(tx.reason)} (<t:${unix}:R>)`;
+          })
+        : [`Henüz ${ECONOMY_CONFIG.currencyName} hareketi yok.`];
+
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `**💎 Son ${ECONOMY_CONFIG.currencyName} Hareketleri**\n${txLines.join('\n')}`,
+      ),
+    );
+  }
+
+  container.addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`profil:${params.profile.userId}:reps`)
+        .setLabel('Son Repler')
+        .setEmoji('📋')
+        .setStyle(params.activeTab === 'reps' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`profil:${params.profile.userId}:points`)
+        .setLabel('Puan Geçmişi')
+        .setEmoji('💎')
+        .setStyle(params.activeTab === 'points' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    ),
+  );
+
+  return container;
+}
+
+function formatTransactionReason(reason: string): string {
+  if (reason.startsWith('rep_received:')) {
+    const giverId = reason.slice('rep_received:'.length);
+    return `<@${giverId}> tarafından Rep`;
+  }
+  if (reason.startsWith('daily_streak:')) {
+    const streak = reason.slice('daily_streak:'.length);
+    return `Günlük Ödül (${streak}. gün)`;
+  }
+  if (reason === 'happy_hour') {
+    return 'Happy Hour Etkinliği';
+  }
+  if (reason === 'number_guess') {
+    return 'Sayı Tahmini Etkinliği';
+  }
+  if (reason.startsWith('shop_purchase:')) {
+    return `Mağaza Alışverişi (${reason.slice('shop_purchase:'.length)})`;
+  }
+  if (reason.startsWith('shop_refund:')) {
+    return 'Mağaza İadesi';
+  }
+  return reason;
+}
+
+const LEADERBOARD_META: Record<
+  LeaderboardCategory,
+  {
+    title: string;
+    color: number;
+    formatValue: (e: LeaderboardEntry) => string;
+  }
+> = {
+  rep: {
+    title: '⭐ Rep Sıralaması',
+    color: UI_COLORS.gold,
+    formatValue: (e) => `\`${e.repCount} Rep\` (${getRepRank(e.repCount).emoji})`,
+  },
+  visopuan: {
+    title: `💎 ${ECONOMY_CONFIG.currencyName} Sıralaması`,
+    color: UI_COLORS.cyan,
+    formatValue: (e) => `\`${e.visoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+  },
+  seri: {
+    title: '🔥 Günlük Seri Sıralaması',
+    color: UI_COLORS.amber,
+    formatValue: (e) => `\`${e.streakCount} gün\` (En iyi: ${e.bestStreak})`,
+  },
+};
+
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+export function buildLeaderboardCard(
+  category: LeaderboardCategory,
+  entries: LeaderboardEntry[],
+): ContainerBuilder {
+  const meta = LEADERBOARD_META[category];
+  const body =
+    entries.length > 0
+      ? entries
+          .map((entry, idx) => {
+            const medal = MEDALS[idx] ?? `\`#${idx + 1}\``;
+            return `${medal} <@${entry.userId}> — ${meta.formatValue(entry)}`;
+          })
+          .join('\n')
+      : 'Henüz sıralamaya girecek veri yok. Sohbete katılıp `/gunluk` veya `/rep` ile başla!';
+
+  return new ContainerBuilder()
+    .setAccentColor(meta.color)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${meta.title}`))
+    .addSeparatorComponents(separator())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+    .addSeparatorComponents(separator(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('siralama:rep')
+          .setLabel('Rep')
+          .setEmoji('⭐')
+          .setStyle(category === 'rep' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('siralama:visopuan')
+          .setLabel(ECONOMY_CONFIG.currencyName)
+          .setEmoji('💎')
+          .setStyle(category === 'visopuan' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('siralama:seri')
+          .setLabel('Günlük Seri')
+          .setEmoji('🔥')
+          .setStyle(category === 'seri' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      ),
+    );
+}
+
+export function buildHappyHourStartCard(params: {
+  endsAtMs: number;
+  rewardPoints: number;
+  triggerCount: number;
+}): ContainerBuilder {
+  const endsUnix = Math.floor(params.endsAtMs / 1000);
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.purple)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## 🎉 HAPPY HOUR BAŞLADI!`,
+          `Son 1 dakikada **${params.triggerCount} farklı kişi** sohbeti canlandırdı!`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(separator())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 💎 **Ödül:** Bu kanalda mesaj atan her üye **+${params.rewardPoints} ${ECONOMY_CONFIG.currencyName}** kazanır!`,
+          `> ⏳ **Bitiş:** <t:${endsUnix}:R> (**1 dakika** sürecek)`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(separator(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent('-# Her üye etkinlik boyunca ödülü 1 kez alabilir.'),
+    );
+}
+
+export function buildHappyHourEndCard(params: {
+  winnerIds: string[];
+  rewardPoints: number;
+}): ContainerBuilder {
+  const totalDistributed = params.winnerIds.length * params.rewardPoints;
+  const winnerList =
+    params.winnerIds.length > 0
+      ? params.winnerIds.map((id) => `<@${id}>`).join(', ')
+      : 'Bu turda kimse mesaj atmadı.';
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.amber)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ⏰ Happy Hour Sona Erdi!`))
+    .addSeparatorComponents(separator())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 👥 **Kazananlar (${params.winnerIds.length} kişi):** ${winnerList}`,
+          `> 💎 **Dağıtılan Toplam:** \`+${totalDistributed} ${ECONOMY_CONFIG.currencyName}\``,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(separator(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Sohbeti aktif tutun, 5 farklı kişi 1 dakika içinde yazarsa yeniden başlar!',
+      ),
+    );
+}
+
+export function buildRepConfigCard(settings: GuildSettings): ContainerBuilder {
+  const logChannelText = settings.repLogChannelId
+    ? `<#${settings.repLogChannelId}>`
+    : '`Ayarlı değil`';
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.brand)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## ⚙️ Rep & Etkinlik Ayarları`,
+          `Bu sunucu için özelleştirilmiş topluluk kuralları:`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(separator())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> ⏱️ **Genel Rep Bekleme:** \`${formatDurationTr(settings.repGiverCooldownMs)}\``,
+          `> 🔁 **Aynı Kişiye Bekleme:** \`${formatDurationTr(settings.repTargetCooldownMs)}\``,
+          `> 💎 **Rep Başına Ödül:** \`+${settings.repRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 💬 **Yanıtla Rep (+1 / +rep / teşekkür):** ${settings.replyRepEnabled ? '✅ Açık' : '❌ Kapalı'}`,
+          `> ${settings.repReactionEmoji} **Yanıt Tepki Emojisi:** ${settings.repReactionEmoji}`,
+          `> 📜 **Rep Log Kanalı:** ${logChannelText}`,
+          `> 🎉 **Happy Hour Etkinliği:** ${settings.happyHourEnabled ? '✅ Açık' : '❌ Kapalı'}`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(separator(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('repayar:toggle_reply')
+          .setLabel(settings.replyRepEnabled ? 'Yanıtla Rep: Açık' : 'Yanıtla Rep: Kapalı')
+          .setEmoji('💬')
+          .setStyle(settings.replyRepEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('repayar:toggle_happy')
+          .setLabel(settings.happyHourEnabled ? 'Happy Hour: Açık' : 'Happy Hour: Kapalı')
+          .setEmoji('🎉')
+          .setStyle(settings.happyHourEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Süre, ödül, emoji ve log kanalı için `/rep-ayar bekleme`, `/rep-ayar odul`, `/rep-ayar kanal` komutlarını kullan.',
+      ),
+    );
+}

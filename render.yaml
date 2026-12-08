@@ -1,0 +1,24 @@
+services:
+  - type: worker
+    name: visobot-ent
+    runtime: node
+    plan: starter
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    startCommand: pnpm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: BOT_TIMEZONE
+        value: Europe/Istanbul
+      - key: MONGODB_DB_NAME
+        value: visobot
+      - key: MONGODB_URI
+        sync: false
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_GUILD_ID
+        sync: false

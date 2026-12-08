@@ -1,0 +1,64 @@
+/**
+ * Formats a positive duration in milliseconds into a readable Turkish string.
+ */
+export function formatDurationTr(ms: number): string {
+  const totalSeconds = Math.max(1, Math.ceil(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} saat`);
+  if (minutes > 0) parts.push(`${minutes} dakika`);
+  if (hours === 0 && seconds > 0) parts.push(`${seconds} saniye`);
+  return parts.join(' ');
+}
+
+/**
+ * Returns `YYYY-MM-DD` for {@link timestampMs} in the given IANA {@link timeZone}.
+ */
+export function getCalendarDay(timestampMs: number, timeZone: string): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(new Date(timestampMs));
+}
+
+/**
+ * Returns the previous calendar day (`YYYY-MM-DD`) relative to a `YYYY-MM-DD` string.
+ */
+export function getPreviousCalendarDay(dayString: string): string {
+  const [year, month, day] = dayString.split('-').map(Number);
+  const utc = Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) - 1);
+  return new Date(utc).toISOString().slice(0, 10);
+}
+
+/**
+ * Computes approximate milliseconds remaining until the calendar day changes in {@link timeZone}.
+ */
+export function msUntilNextDay(timestampMs: number, timeZone: string): number {
+  const currentDay = getCalendarDay(timestampMs, timeZone);
+  // Step forward in 15-minute increments up to 25 hours, then refine to 1-minute resolution.
+  let probe = timestampMs + 60_000;
+  const maxProbe = timestampMs + 25 * 60 * 60 * 1000;
+
+  while (probe < maxProbe && getCalendarDay(probe, timeZone) === currentDay) {
+    probe += 15 * 60_000;
+  }
+
+  let low = Math.max(timestampMs, probe - 15 * 60_000);
+  let high = probe;
+  while (high - low > 60_000) {
+    const mid = Math.floor((low + high) / 2);
+    if (getCalendarDay(mid, timeZone) === currentDay) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+
+  return Math.max(60_000, high - timestampMs);
+}

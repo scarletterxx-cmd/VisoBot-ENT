@@ -1,0 +1,651 @@
+import { MongoClient, ObjectId, type Collection, type Db } from 'mongodb';
+import type { RepTagKey } from '../config/economy.js';
+import type { BotRepository } from './repository.js';
+import type {
+  ClaimDailyOutcome,
+  GiveRepResult,
+  GuildSettings,
+  LeaderboardCategory,
+  LeaderboardEntry,
+  PointTransactionEntry,
+  PrivateRoom,
+  RepLogEntry,
+  RepSource,
+  ShopItem,
+  SpendPointsResult,
+  UserProfile,
+  UserPurchase,
+} from './types.js';
+
+interface UserDoc extends UserProfile {
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface RepLogDoc extends RepLogEntry {
+  guildId: string;
+}
+
+interface PointTransactionDoc extends PointTransactionEntry {
+  guildId: string;
+  userId: string;
+}
+
+interface GuildSettingsDoc extends GuildSettings {
+  updatedAt: number;
+}
+
+interface UserPurchaseDoc extends Omit<UserPurchase, 'id'> {
+  _id?: ObjectId;
+}
+
+export class MongoRepository implements BotRepository {
+  private readonly client: MongoClient;
+  private readonly db: Db;
+
+  private readonly users: Collection<UserDoc>;
+  private readonly repLogs: Collection<RepLogDoc>;
+  private readonly pointTransactions: Collection<PointTransactionDoc>;
+  private readonly guildSettings: Collection<GuildSettingsDoc>;
+  private readonly privateRooms: Collection<PrivateRoom>;
+  private readonly shopItems: Collection<ShopItem>;
+  private readonly userPurchases: Collection<UserPurchaseDoc>;
+
+  private constructor(client: MongoClient, dbName: string) {
+    this.client = client;
+    this.db = client.db(dbName);
+    this.users = this.db.collection<UserDoc>('users');
+    this.repLogs = this.db.collection<RepLogDoc>('rep_logs');
+    this.pointTransactions = this.db.collection<PointTransactionDoc>('point_transactions');
+    this.guildSettings = this.db.collection<GuildSettingsDoc>('guild_settings');
+    this.privateRooms = this.db.collection<PrivateRoom>('private_rooms');
+    this.shopItems = this.db.collection<ShopItem>('shop_items');
+    this.userPurchases = this.db.collection<UserPurchaseDoc>('user_purchases');
+  }
+
+  static async connect(uri: string, dbName: string): Promise<MongoRepository> {
+    const client = new MongoClient(uri);
+    await client.connect();
+    const repo = new MongoRepository(client, dbName);
+    await repo.ensureIndexes();
+    return repo;
+  }
+
+  private async ensureIndexes(): Promise<void> {
+    await Promise.all([
+      this.users.createIndex({ guildId: 1, userId: 1 }, { unique: true }),
+      this.repLogs.createIndex({ guildId: 1, toUserId: 1, createdAt: -1 }),
+      this.repLogs.createIndex({ guildId: 1, fromUserId: 1, toUserId: 1, createdAt: -1 }),
+      this.pointTransactions.createIndex({ guildId: 1, userId: 1, createdAt: -1 }),
+      this.guildSettings.createIndex({ guildId: 1 }, { unique: true }),
+      this.privateRooms.createIndex({ channelId: 1 }, { unique: true }),
+      this.privateRooms.createIndex({ guildId: 1, ownerId: 1 }, { unique: true }),
+      this.privateRooms.createIndex({ guildId: 1, expiresAt: 1 }),
+      this.shopItems.createIndex({ guildId: 1, itemKey: 1 }, { unique: true }),
+      this.userPurchases.createIndex({ guildId: 1, userId: 1, active: 1 }),
+      this.userPurchases.createIndex({ active: 1, expiresAt: 1 }),
+    ]);
+  }
+
+  private async ensureUserDoc(
+    guildId: string,
+    userId: string,
+    timestamp: number,
+  ): Promise<UserDoc> {
+    const doc = await this.users.findOneAndUpdate(
+      { guildId, userId },
+      {
+        $setOnInsert: {
+          guildId,
+          userId,
+          repCount: 0,
+          visoPoints: 0,
+          streakCount: 0,
+          bestStreak: 0,
+          lastDailyDay: null,
+          lastRepGivenAt: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      },
+      { upsert: true, returnDocument: 'after' },
+    );
+    return doc!;
+  }
+
+  private stripUser(doc: UserDoc): UserProfile {
+    return {
+      guildId: doc.guildId,
+      userId: doc.userId,
+      repCount: doc.repCount,
+      visoPoints: doc.visoPoints,
+      streakCount: doc.streakCount,
+      bestStreak: doc.bestStreak,
+      lastDailyDay: doc.lastDailyDay,
+      lastRepGivenAt: doc.lastRepGivenAt,
+    };
+  }
+
+  private mapPurchaseDoc(doc: UserPurchaseDoc & { _id: ObjectId }): UserPurchase {
+    return {
+      id: doc._id.toHexString(),
+      guildId: doc.guildId,
+      userId: doc.userId,
+      itemKey: doc.itemKey,
+      category: doc.category,
+      roleId: doc.roleId,
+      channelId: doc.channelId,
+      permKey: doc.permKey,
+      expiresAt: doc.expiresAt,
+      active: doc.active,
+      createdAt: doc.createdAt,
+    };
+  }
+
+  async getGuildSettings(guildId: string): Promise<GuildSettings | null> {
+    const doc = await this.guildSettings.findOne(
+      { guildId },
+      { projection: { _id: 0, updatedAt: 0 } },
+    );
+    return doc ?? null;
+  }
+
+  async getAllGuildSettings(): Promise<GuildSettings[]> {
+    return this.guildSettings.find({}, { projection: { _id: 0, updatedAt: 0 } }).toArray();
+  }
+
+  async upsertGuildSettings(settings: GuildSettings, updatedAt: number): Promise<void> {
+    await this.guildSettings.updateOne(
+      { guildId: settings.guildId },
+      { $set: { ...settings, updatedAt } },
+      { upsert: true },
+    );
+  }
+
+  async getUser(guildId: string, userId: string): Promise<UserProfile | null> {
+    const doc = await this.users.findOne({ guildId, userId });
+    return doc ? this.stripUser(doc) : null;
+  }
+
+  async getRecentRepLogs(guildId: string, userId: string, limit: number): Promise<RepLogEntry[]> {
+    return this.repLogs
+      .find({ guildId, toUserId: userId }, { projection: { _id: 0, guildId: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  async getRepTagCounts(
+    guildId: string,
+    userId: string,
+  ): Promise<Partial<Record<RepTagKey, number>>> {
+    const rows = await this.repLogs
+      .aggregate<{ _id: RepTagKey; cnt: number }>([
+        { $match: { guildId, toUserId: userId, tag: { $ne: null } } },
+        { $group: { _id: '$tag', cnt: { $sum: 1 } } },
+      ])
+      .toArray();
+
+    const counts: Partial<Record<RepTagKey, number>> = {};
+    for (const row of rows) {
+      counts[row._id] = row.cnt;
+    }
+    return counts;
+  }
+
+  async getRecentPointTransactions(
+    guildId: string,
+    userId: string,
+    limit: number,
+  ): Promise<PointTransactionEntry[]> {
+    return this.pointTransactions
+      .find({ guildId, userId }, { projection: { _id: 0, guildId: 0, userId: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  async getLeaderboard(
+    guildId: string,
+    category: LeaderboardCategory,
+    limit: number,
+  ): Promise<LeaderboardEntry[]> {
+    const sort: Record<string, 1 | -1> =
+      category === 'rep'
+        ? { repCount: -1, visoPoints: -1 }
+        : category === 'visopuan'
+          ? { visoPoints: -1, repCount: -1 }
+          : { streakCount: -1, bestStreak: -1 };
+
+    return this.users
+      .find(
+        { guildId },
+        {
+          projection: {
+            _id: 0,
+            userId: 1,
+            repCount: 1,
+            visoPoints: 1,
+            streakCount: 1,
+            bestStreak: 1,
+          },
+        },
+      )
+      .sort(sort)
+      .limit(limit)
+      .toArray();
+  }
+
+  async giveRepAtomic(params: {
+    guildId: string;
+    fromUserId: string;
+    toUserId: string;
+    reason: string | null;
+    tag: RepTagKey | null;
+    source: RepSource;
+    giverCooldownMs: number;
+    targetCooldownMs: number;
+    rewardPoints: number;
+    timestamp: number;
+  }): Promise<GiveRepResult> {
+    const {
+      guildId,
+      fromUserId,
+      toUserId,
+      reason,
+      tag,
+      source,
+      giverCooldownMs,
+      targetCooldownMs,
+      rewardPoints,
+      timestamp,
+    } = params;
+
+    const giver = await this.ensureUserDoc(guildId, fromUserId, timestamp);
+
+    if (giver.lastRepGivenAt !== null) {
+      const elapsed = timestamp - giver.lastRepGivenAt;
+      if (elapsed < giverCooldownMs) {
+        return {
+          ok: false,
+          code: 'GIVER_COOLDOWN',
+          remainingMs: giverCooldownMs - elapsed,
+        };
+      }
+    }
+
+    const lastPair = await this.repLogs.findOne(
+      { guildId, fromUserId, toUserId },
+      { sort: { createdAt: -1 } },
+    );
+
+    if (lastPair) {
+      const pairElapsed = timestamp - lastPair.createdAt;
+      if (pairElapsed < targetCooldownMs) {
+        return {
+          ok: false,
+          code: 'TARGET_COOLDOWN',
+          remainingMs: targetCooldownMs - pairElapsed,
+        };
+      }
+    }
+
+    // Atomically claim giver cooldown slot to prevent concurrent double-rep race
+    const cutoff = timestamp - giverCooldownMs;
+    const claimedGiver = await this.users.findOneAndUpdate(
+      {
+        guildId,
+        userId: fromUserId,
+        $or: [{ lastRepGivenAt: null }, { lastRepGivenAt: { $lte: cutoff } }],
+      },
+      { $set: { lastRepGivenAt: timestamp, updatedAt: timestamp } },
+      { returnDocument: 'after' },
+    );
+
+    if (!claimedGiver) {
+      const latestGiver = await this.ensureUserDoc(guildId, fromUserId, timestamp);
+      const elapsed = timestamp - (latestGiver.lastRepGivenAt ?? timestamp);
+      return {
+        ok: false,
+        code: 'GIVER_COOLDOWN',
+        remainingMs: Math.max(1, giverCooldownMs - elapsed),
+      };
+    }
+
+    await this.ensureUserDoc(guildId, toUserId, timestamp);
+    const updatedTarget = await this.users.findOneAndUpdate(
+      { guildId, userId: toUserId },
+      {
+        $inc: { repCount: 1, visoPoints: rewardPoints },
+        $set: { updatedAt: timestamp },
+      },
+      { returnDocument: 'after' },
+    );
+
+    await this.repLogs.insertOne({
+      guildId,
+      fromUserId,
+      toUserId,
+      reason,
+      tag,
+      source,
+      createdAt: timestamp,
+    });
+
+    if (rewardPoints > 0) {
+      await this.pointTransactions.insertOne({
+        guildId,
+        userId: toUserId,
+        amount: rewardPoints,
+        reason: `rep_received:${fromUserId}`,
+        createdAt: timestamp,
+      });
+    }
+
+    return {
+      ok: true,
+      awardedPoints: rewardPoints,
+      recipientRepCount: updatedTarget?.repCount ?? 1,
+      recipientVisoPoints: updatedTarget?.visoPoints ?? rewardPoints,
+      reason,
+      tag,
+    };
+  }
+
+  async claimDailyAtomic(params: {
+    guildId: string;
+    userId: string;
+    today: string;
+    yesterday: string;
+    basePoints: number;
+    streakBonusPerDay: number;
+    maxStreakBonus: number;
+    milestoneIntervalDays: number;
+    milestoneBonusPoints: number;
+    timestamp: number;
+  }): Promise<ClaimDailyOutcome> {
+    const {
+      guildId,
+      userId,
+      today,
+      yesterday,
+      basePoints,
+      streakBonusPerDay,
+      maxStreakBonus,
+      milestoneIntervalDays,
+      milestoneBonusPoints,
+      timestamp,
+    } = params;
+
+    const user = await this.ensureUserDoc(guildId, userId, timestamp);
+    if (user.lastDailyDay === today) {
+      return {
+        ok: false,
+        code: 'ALREADY_CLAIMED',
+        streakCount: user.streakCount,
+      };
+    }
+
+    const newStreak = user.lastDailyDay === yesterday ? user.streakCount + 1 : 1;
+    const bestStreak = Math.max(user.bestStreak, newStreak);
+    const streakBonus = Math.min(maxStreakBonus, (newStreak - 1) * streakBonusPerDay);
+    const milestoneBonus =
+      newStreak > 0 && newStreak % milestoneIntervalDays === 0 ? milestoneBonusPoints : 0;
+    const totalAwarded = basePoints + streakBonus + milestoneBonus;
+
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId, lastDailyDay: user.lastDailyDay },
+      {
+        $inc: { visoPoints: totalAwarded },
+        $set: {
+          streakCount: newStreak,
+          bestStreak,
+          lastDailyDay: today,
+          updatedAt: timestamp,
+        },
+      },
+      { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+      const latest = await this.ensureUserDoc(guildId, userId, timestamp);
+      return {
+        ok: false,
+        code: 'ALREADY_CLAIMED',
+        streakCount: latest.streakCount,
+      };
+    }
+
+    await this.pointTransactions.insertOne({
+      guildId,
+      userId,
+      amount: totalAwarded,
+      reason: `daily_streak:${newStreak}`,
+      createdAt: timestamp,
+    });
+
+    return {
+      ok: true,
+      basePoints,
+      streakBonus,
+      milestoneBonus,
+      totalAwarded,
+      newStreak,
+      bestStreak,
+      totalVisoPoints: updated.visoPoints,
+    };
+  }
+
+  async addVisoPoints(
+    guildId: string,
+    userId: string,
+    amount: number,
+    reason: string,
+    timestamp: number,
+  ): Promise<number> {
+    await this.ensureUserDoc(guildId, userId, timestamp);
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId },
+      { $inc: { visoPoints: amount }, $set: { updatedAt: timestamp } },
+      { returnDocument: 'after' },
+    );
+    await this.pointTransactions.insertOne({
+      guildId,
+      userId,
+      amount,
+      reason,
+      createdAt: timestamp,
+    });
+    return updated?.visoPoints ?? amount;
+  }
+
+  async spendVisoPoints(
+    guildId: string,
+    userId: string,
+    amount: number,
+    reason: string,
+    timestamp: number,
+  ): Promise<SpendPointsResult> {
+    await this.ensureUserDoc(guildId, userId, timestamp);
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId, visoPoints: { $gte: amount } },
+      { $inc: { visoPoints: -amount }, $set: { updatedAt: timestamp } },
+      { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+      const current = await this.ensureUserDoc(guildId, userId, timestamp);
+      return {
+        ok: false,
+        code: 'INSUFFICIENT_POINTS',
+        currentBalance: current.visoPoints,
+        required: amount,
+      };
+    }
+
+    await this.pointTransactions.insertOne({
+      guildId,
+      userId,
+      amount: -amount,
+      reason,
+      createdAt: timestamp,
+    });
+
+    return { ok: true, newBalance: updated.visoPoints };
+  }
+
+  async adjustTestStats(
+    guildId: string,
+    userId: string,
+    delta: { repDelta?: number; pointsDelta?: number },
+    timestamp: number,
+  ): Promise<UserProfile> {
+    const user = await this.ensureUserDoc(guildId, userId, timestamp);
+    const nextRep = Math.max(0, user.repCount + (delta.repDelta ?? 0));
+    const nextPoints = Math.max(0, user.visoPoints + (delta.pointsDelta ?? 0));
+
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId },
+      { $set: { repCount: nextRep, visoPoints: nextPoints, updatedAt: timestamp } },
+      { returnDocument: 'after' },
+    );
+
+    if (delta.pointsDelta && delta.pointsDelta !== 0) {
+      await this.pointTransactions.insertOne({
+        guildId,
+        userId,
+        amount: delta.pointsDelta,
+        reason: 'dev_test',
+        createdAt: timestamp,
+      });
+    }
+
+    return this.stripUser(updated ?? user);
+  }
+
+  async resetDailyForTest(guildId: string, userId: string, timestamp: number): Promise<void> {
+    await this.ensureUserDoc(guildId, userId, timestamp);
+    await this.users.updateOne(
+      { guildId, userId },
+      { $set: { lastDailyDay: null, updatedAt: timestamp } },
+    );
+  }
+
+  async getRoomByChannel(channelId: string): Promise<PrivateRoom | null> {
+    const doc = await this.privateRooms.findOne({ channelId }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async getRoomByOwner(guildId: string, ownerId: string): Promise<PrivateRoom | null> {
+    const doc = await this.privateRooms.findOne({ guildId, ownerId }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async getAllRooms(): Promise<PrivateRoom[]> {
+    return this.privateRooms
+      .find({}, { projection: { _id: 0 } })
+      .sort({ expiresAt: 1 })
+      .toArray();
+  }
+
+  async insertRoom(room: PrivateRoom): Promise<void> {
+    await this.privateRooms.insertOne({ ...room });
+  }
+
+  async updateRoom(room: PrivateRoom): Promise<void> {
+    await this.privateRooms.updateOne({ channelId: room.channelId }, { $set: { ...room } });
+  }
+
+  async deleteRoomRecord(channelId: string): Promise<void> {
+    await this.privateRooms.deleteOne({ channelId });
+  }
+
+  async seedShopItems(items: ShopItem[]): Promise<void> {
+    if (items.length === 0) return;
+    await this.shopItems.bulkWrite(
+      items.map((item) => ({
+        updateOne: {
+          filter: { guildId: item.guildId, itemKey: item.itemKey },
+          update: { $setOnInsert: item },
+          upsert: true,
+        },
+      })),
+    );
+  }
+
+  async upsertShopItem(item: ShopItem): Promise<void> {
+    await this.shopItems.updateOne(
+      { guildId: item.guildId, itemKey: item.itemKey },
+      { $set: item },
+      { upsert: true },
+    );
+  }
+
+  async getShopItems(guildId: string, includeDisabled: boolean): Promise<ShopItem[]> {
+    const filter = includeDisabled ? { guildId } : { guildId, enabled: true };
+    return this.shopItems
+      .find(filter, { projection: { _id: 0 } })
+      .sort({ sortOrder: 1, name: 1 })
+      .toArray();
+  }
+
+  async getShopItem(guildId: string, itemKey: string): Promise<ShopItem | null> {
+    const doc = await this.shopItems.findOne({ guildId, itemKey }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async getActivePurchases(guildId: string, userId: string): Promise<UserPurchase[]> {
+    const docs = await this.userPurchases
+      .find({ guildId, userId, active: true })
+      .sort({ createdAt: -1 })
+      .toArray();
+    return docs.map((d) => this.mapPurchaseDoc(d as UserPurchaseDoc & { _id: ObjectId }));
+  }
+
+  async getActivePurchaseByItem(
+    guildId: string,
+    userId: string,
+    itemKey: string,
+  ): Promise<UserPurchase | null> {
+    const doc = await this.userPurchases.findOne(
+      { guildId, userId, itemKey, active: true },
+      { sort: { createdAt: -1 } },
+    );
+    return doc ? this.mapPurchaseDoc(doc) : null;
+  }
+
+  async getPurchaseById(id: string): Promise<UserPurchase | null> {
+    if (!ObjectId.isValid(id)) return null;
+    const doc = await this.userPurchases.findOne({ _id: new ObjectId(id) });
+    return doc ? this.mapPurchaseDoc(doc) : null;
+  }
+
+  async getAllExpirableActivePurchases(): Promise<UserPurchase[]> {
+    const docs = await this.userPurchases
+      .find({ active: true, expiresAt: { $ne: null } })
+      .toArray();
+    return docs.map((d) => this.mapPurchaseDoc(d as UserPurchaseDoc & { _id: ObjectId }));
+  }
+
+  async createPurchase(purchase: Omit<UserPurchase, 'id'>): Promise<UserPurchase> {
+    const res = await this.userPurchases.insertOne({ ...purchase });
+    return {
+      ...purchase,
+      id: res.insertedId.toHexString(),
+    };
+  }
+
+  async extendPurchase(id: string, expiresAt: number): Promise<void> {
+    if (!ObjectId.isValid(id)) return;
+    await this.userPurchases.updateOne({ _id: new ObjectId(id) }, { $set: { expiresAt } });
+  }
+
+  async deactivatePurchase(id: string): Promise<void> {
+    if (!ObjectId.isValid(id)) return;
+    await this.userPurchases.updateOne({ _id: new ObjectId(id) }, { $set: { active: false } });
+  }
+
+  async close(): Promise<void> {
+    await this.client.close();
+  }
+}

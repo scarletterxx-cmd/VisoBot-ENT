@@ -1,0 +1,262 @@
+import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+import type { VisoClient } from '../../client/VisoClient.js';
+import { ECONOMY_CONFIG } from '../../config/economy.js';
+import type { SlashCommand } from '../../types/command.js';
+import { syncPublicShopMessage } from '../../utils/shopShowcase.js';
+import { buildShopConfigCard } from '../../utils/shopUi.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+
+export const magazaAyarCommand: SlashCommand = {
+  data: new SlashCommandBuilder()
+    .setName('magaza-ayar')
+    .setDescription('VisoPuan mağazasının kanal, ürün ve fiyat ayarlarını yönetir')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+      sub.setName('goruntule').setDescription('Mevcut mağaza ürünlerini ve fiyatlarını listeler'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('magaza-kanali')
+        .setDescription(
+          'Sabit mağaza vitrininin her zaman duracağı kanalı ayarlar ve mesajı gönderir',
+        )
+        .addChannelOption((opt) =>
+          opt
+            .setName('kanal')
+            .setDescription('Mağaza kanalı (örn. #mağaza)')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+            .setRequired(true),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName('yeniden_gonder')
+            .setDescription('Eski mesajı güncellemek yerine yeni mesaj at')
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('sohbet-kanali')
+        .setDescription('Resim ve harici sticker yetkilerinin verileceği ana sohbet kanalını seçer')
+        .addChannelOption((opt) =>
+          opt
+            .setName('kanal')
+            .setDescription('Ana sohbet kanalı')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('fiyat')
+        .setDescription('Bir mağaza ürününün fiyatını, süresini veya durumunu günceller')
+        .addStringOption((opt) =>
+          opt
+            .setName('urun_anahtari')
+            .setDescription(
+              'Ürün anahtarı (örn. role_visored_star, perm_attach_files, color_altin_sari)',
+            )
+            .setRequired(true),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('fiyat')
+            .setDescription(`Yeni fiyat (${ECONOMY_CONFIG.currencyName})`)
+            .setMinValue(1)
+            .setMaxValue(100000)
+            .setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('sure_gun')
+            .setDescription('Süre (0 = Kalıcı, 1-365 gün)')
+            .setMinValue(0)
+            .setMaxValue(365)
+            .setRequired(false),
+        )
+        .addBooleanOption((opt) =>
+          opt.setName('aktif').setDescription('Mağazada satışta olsun mu?').setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rol-ekle')
+        .setDescription('Mağazaya yeni bir renk veya özel rol ekler')
+        .addRoleOption((opt) =>
+          opt.setName('rol').setDescription('Satılacak rol').setRequired(true),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('kategori')
+            .setDescription('Rol kategorisi')
+            .addChoices(
+              { name: '🎨 Renk Rolü', value: 'color' },
+              { name: '🌟 Özel Rol', value: 'special_role' },
+            )
+            .setRequired(true),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('isim')
+            .setDescription('Mağazada görünecek isim')
+            .setMaxLength(60)
+            .setRequired(true),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('fiyat')
+            .setDescription(`Fiyat (${ECONOMY_CONFIG.currencyName})`)
+            .setMinValue(1)
+            .setMaxValue(100000)
+            .setRequired(true),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('sure_gun')
+            .setDescription('Süre (0 = Kalıcı, varsayılan: 30)')
+            .setMinValue(0)
+            .setMaxValue(365)
+            .setRequired(false),
+        ),
+    ),
+  cooldown: 3,
+  async execute(interaction) {
+    if (!interaction.inGuild() || !interaction.guildId) {
+      const card = buildInfoCard({
+        title: '⚠️ Sunucu Gerekli',
+        description: 'Bu komut sadece sunucular içinde kullanılabilir.',
+        color: UI_COLORS.rose,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    const client = interaction.client as VisoClient;
+    const sub = interaction.options.getSubcommand();
+
+    if (sub === 'goruntule') {
+      const [settings, items] = await Promise.all([
+        client.engagement.getGuildSettings(interaction.guildId),
+        client.shop.getItems(interaction.guildId, { includeDisabled: true }),
+      ]);
+      await interaction.reply(v2Payload(buildShopConfigCard(settings, items), true));
+      return;
+    }
+
+    if (sub === 'magaza-kanali') {
+      const channel = interaction.options.getChannel('kanal', true);
+      const forceRepost = interaction.options.getBoolean('yeniden_gonder') ?? false;
+      const current = await client.engagement.getGuildSettings(interaction.guildId);
+
+      await client.engagement.updateGuildSettings(interaction.guildId, {
+        shopChannelId: channel.id,
+        ...(current.shopChannelId !== channel.id || forceRepost ? { shopMessageId: null } : {}),
+      });
+
+      const syncRes = await syncPublicShopMessage(client, interaction.guildId, { forceRepost });
+      if (!syncRes.ok) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '❌ Mağaza Gönderilemedi',
+              description: syncRes.error ?? 'Bilinmeyen hata.',
+              color: UI_COLORS.rose,
+            }),
+            true,
+          ),
+        );
+        return;
+      }
+
+      await interaction.reply(
+        v2Payload(
+          buildInfoCard({
+            title: '✅ Sabit Mağaza Kanalı Ayarlandı',
+            description: `<#${channel.id}> kanalında sabit mağaza mesajı aktif edildi!\n[Mesaja Git](${syncRes.messageUrl ?? ''})`,
+            color: UI_COLORS.emerald,
+          }),
+          true,
+        ),
+      );
+      return;
+    }
+
+    if (sub === 'sohbet-kanali') {
+      const channel = interaction.options.getChannel('kanal', true);
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        mainChatChannelId: channel.id,
+      });
+      await syncPublicShopMessage(client, interaction.guildId);
+      const items = await client.shop.getItems(interaction.guildId, { includeDisabled: true });
+      await interaction.reply(v2Payload(buildShopConfigCard(updated, items), true));
+      return;
+    }
+
+    if (sub === 'fiyat') {
+      const itemKey = interaction.options.getString('urun_anahtari', true).trim();
+      const price = interaction.options.getInteger('fiyat');
+      const durationInput = interaction.options.getInteger('sure_gun');
+      const enabled = interaction.options.getBoolean('aktif');
+
+      const updatedItem = await client.shop.updateItem(interaction.guildId, itemKey, {
+        ...(price !== null ? { price } : {}),
+        ...(durationInput !== null
+          ? { durationDays: durationInput === 0 ? null : durationInput }
+          : {}),
+        ...(enabled !== null ? { enabled } : {}),
+      });
+
+      if (!updatedItem) {
+        const errCard = buildInfoCard({
+          title: '⚠️ Ürün Bulunamadı',
+          description: `\`${itemKey}\` anahtarına sahip bir ürün yok. Listeyi görmek için \`/magaza-ayar goruntule\` kullan.`,
+          color: UI_COLORS.rose,
+        });
+        await interaction.reply(v2Payload(errCard, true));
+        return;
+      }
+
+      await syncPublicShopMessage(client, interaction.guildId);
+      const [settings, items] = await Promise.all([
+        client.engagement.getGuildSettings(interaction.guildId),
+        client.shop.getItems(interaction.guildId, { includeDisabled: true }),
+      ]);
+      await interaction.reply(v2Payload(buildShopConfigCard(settings, items), true));
+      return;
+    }
+
+    if (sub === 'rol-ekle') {
+      const role = interaction.options.getRole('rol', true);
+      const category = interaction.options.getString('kategori', true) as 'color' | 'special_role';
+      const name = interaction.options.getString('isim', true).trim();
+      const price = interaction.options.getInteger('fiyat', true);
+      const durationInput = interaction.options.getInteger('sure_gun') ?? 30;
+      const durationDays = durationInput === 0 ? null : durationInput;
+
+      const itemKey = `${category === 'color' ? 'color' : 'role'}_${role.id}`;
+      await client.shop.upsertItem({
+        guildId: interaction.guildId,
+        itemKey,
+        category,
+        name,
+        description: `${role.name} rolü (${durationDays ? `${durationDays} gün` : 'kalıcı'}).`,
+        emoji: category === 'color' ? '🎨' : '🌟',
+        price,
+        durationDays,
+        roleId: role.id,
+        permKey: null,
+        enabled: true,
+        sortOrder: category === 'color' ? 50 : 5,
+      });
+
+      await syncPublicShopMessage(client, interaction.guildId);
+      const [settings, items] = await Promise.all([
+        client.engagement.getGuildSettings(interaction.guildId),
+        client.shop.getItems(interaction.guildId, { includeDisabled: true }),
+      ]);
+      await interaction.reply(v2Payload(buildShopConfigCard(settings, items), true));
+    }
+  },
+};
+
+export default magazaAyarCommand;
