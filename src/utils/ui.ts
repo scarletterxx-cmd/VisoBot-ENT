@@ -428,6 +428,15 @@ function formatTransactionReason(reason: string): string {
   if (reason === 'number_guess') {
     return 'Sayı Tahmini Etkinliği';
   }
+  if (reason === 'event_kelime') {
+    return 'Kelime Karıştırma Etkinliği';
+  }
+  if (reason === 'event_matematik') {
+    return 'Hızlı Matematik Etkinliği';
+  }
+  if (reason === 'event_bilgi') {
+    return 'Bilgi Yarışması Etkinliği';
+  }
   if (reason.startsWith('shop_purchase:')) {
     return `Mağaza Alışverişi (${reason.slice('shop_purchase:'.length)})`;
   }

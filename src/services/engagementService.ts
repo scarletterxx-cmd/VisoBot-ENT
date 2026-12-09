@@ -56,6 +56,7 @@ export class EngagementService {
       voiceMinMembers: ECONOMY_CONFIG.voice.minMembers,
       voiceHappyHourEnabled: ECONOMY_CONFIG.voice.happyHourEnabled,
       voiceHappyHourTriggerUsers: ECONOMY_CONFIG.voice.happyHourTriggerUsers,
+      voiceHappyHourChancePercent: ECONOMY_CONFIG.voice.happyHourChancePercent,
       voiceHappyHourRewardPoints: ECONOMY_CONFIG.voice.happyHourRewardPoints,
       voiceAnnounceChannelId: null,
       roomCategoryId: null,
@@ -68,6 +69,7 @@ export class EngagementService {
       eventChannelId: null,
       eventRoleId: null,
       guessEnabled: true,
+      autoEventMode: 'all',
       guessMin: ECONOMY_CONFIG.numberGuess.min,
       guessMax: ECONOMY_CONFIG.numberGuess.max,
       guessRewardPoints: ECONOMY_CONFIG.numberGuess.rewardPoints,
@@ -109,6 +111,8 @@ export class EngagementService {
       voiceHappyHourEnabled: patch.voiceHappyHourEnabled ?? current.voiceHappyHourEnabled,
       voiceHappyHourTriggerUsers:
         patch.voiceHappyHourTriggerUsers ?? current.voiceHappyHourTriggerUsers,
+      voiceHappyHourChancePercent:
+        patch.voiceHappyHourChancePercent ?? current.voiceHappyHourChancePercent,
       voiceHappyHourRewardPoints:
         patch.voiceHappyHourRewardPoints ?? current.voiceHappyHourRewardPoints,
       voiceAnnounceChannelId:
@@ -129,6 +133,7 @@ export class EngagementService {
         patch.eventChannelId === undefined ? current.eventChannelId : patch.eventChannelId,
       eventRoleId: patch.eventRoleId === undefined ? current.eventRoleId : patch.eventRoleId,
       guessEnabled: patch.guessEnabled ?? current.guessEnabled,
+      autoEventMode: patch.autoEventMode ?? current.autoEventMode,
       guessMin: patch.guessMin ?? current.guessMin,
       guessMax: patch.guessMax ?? current.guessMax,
       guessRewardPoints: patch.guessRewardPoints ?? current.guessRewardPoints,

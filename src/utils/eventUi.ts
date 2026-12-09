@@ -1,4 +1,7 @@
 import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   ContainerBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
@@ -6,11 +9,20 @@ import {
 } from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { GuildSettings } from '../services/engagementService.js';
+import type { ActiveQuickRound, QuickEventType } from '../services/quickEventService.js';
 import { UI_COLORS } from './ui.js';
 
 function sep(divider = true): SeparatorBuilder {
   return new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(divider);
 }
+
+const QUICK_EVENT_META: Record<QuickEventType, { emoji: string; title: string; color: number }> = {
+  kelime: { emoji: '🧩', title: 'Kelime Karıştırma', color: UI_COLORS.cyan },
+  matematik: { emoji: '🧮', title: 'Hızlı Matematik', color: UI_COLORS.amber },
+  bilgi: { emoji: '🧠', title: 'Bilgi Yarışması', color: UI_COLORS.purple },
+};
+
+const TRIVIA_LABELS = ['A', 'B', 'C', 'D'] as const;
 
 export function buildNumberGuessStartCard(params: {
   min: number;
@@ -104,20 +116,178 @@ export function buildNumberGuessTimeoutCard(params: {
     );
 }
 
+export function buildQuickEventStartCard(
+  round: ActiveQuickRound,
+  options?: { mentionRoleId?: string | null; disabledButtons?: boolean },
+): ContainerBuilder {
+  const meta = QUICK_EVENT_META[round.type];
+  const endsUnix = Math.floor(round.endsAtMs / 1000);
+  const roleLine = options?.mentionRoleId ? `<@&${options.mentionRoleId}>\n` : '';
+
+  const container = new ContainerBuilder().setAccentColor(meta.color);
+
+  if (round.type === 'kelime') {
+    container
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `${roleLine}## ${meta.emoji} ${meta.title} Başladı!`,
+            `Karışık harflerden oluşan kelimeyi sohbete ilk yazan ödülü kapar!`,
+          ].join('\n'),
+        ),
+      )
+      .addSeparatorComponents(sep())
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `> 🔤 **Karışık Harfler:** \`${round.scrambled}\``,
+            `> 🏷️ **Kategori:** \`${round.category}\``,
+            `> 💎 **Ödül:** \`+${round.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+            `> ⏳ **Bitiş:** <t:${endsUnix}:R>`,
+          ].join('\n'),
+        ),
+      );
+  } else if (round.type === 'matematik') {
+    container
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `${roleLine}## ${meta.emoji} ${meta.title} Başladı!`,
+            `İşlemin sonucunu sohbete ilk yazan ödülü kapar!`,
+          ].join('\n'),
+        ),
+      )
+      .addSeparatorComponents(sep())
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `> ➗ **Soru:** \`${round.expression} = ?\``,
+            `> 💎 **Ödül:** \`+${round.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+            `> ⏳ **Bitiş:** <t:${endsUnix}:R>`,
+          ].join('\n'),
+        ),
+      );
+  } else {
+    const choiceLines = round.options
+      .map((opt, idx) => `**${TRIVIA_LABELS[idx]})** ${opt}`)
+      .join('\n');
+
+    container
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `${roleLine}## ${meta.emoji} ${meta.title} Başladı!`,
+            `**[${round.category}]** ${round.question}`,
+          ].join('\n'),
+        ),
+      )
+      .addSeparatorComponents(sep())
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            choiceLines,
+            '',
+            `> 💎 **Ödül:** \`+${round.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+            `> ⏳ **Bitiş:** <t:${endsUnix}:R>`,
+          ].join('\n'),
+        ),
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          round.options.map((_, idx) =>
+            new ButtonBuilder()
+              .setCustomId(`trivia:${round.id}:${idx}`)
+              .setLabel(TRIVIA_LABELS[idx]!)
+              .setStyle(ButtonStyle.Primary)
+              .setDisabled(Boolean(options?.disabledButtons)),
+          ),
+        ),
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          '-# Her üyenin bu soruda yalnızca 1 cevap hakkı vardır.',
+        ),
+      );
+  }
+
+  return container;
+}
+
+export function buildQuickEventWinCard(params: {
+  eventType: QuickEventType;
+  winnerId: string;
+  answerDisplay: string;
+  attempts: number;
+  rewardPoints: number;
+  totalVisoPoints: number;
+}): ContainerBuilder {
+  const meta = QUICK_EVENT_META[params.eventType];
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.emerald)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [`## 🎉 ${meta.title} Kazananı!`, `<@${params.winnerId}> doğru cevabı bildi!`].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> ✅ **Doğru Cevap:** \`${params.answerDisplay}\``,
+          `> 💎 **Kazanılan Ödül:** \`+${params.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 💰 **Yeni Bakiye:** \`${params.totalVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 📊 **Toplam Deneme:** \`${params.attempts}\``,
+        ].join('\n'),
+      ),
+    );
+}
+
+export function buildQuickEventTimeoutCard(round: ActiveQuickRound): ContainerBuilder {
+  const meta = QUICK_EVENT_META[round.type];
+  const answerDisplay =
+    round.type === 'kelime'
+      ? round.word
+      : round.type === 'matematik'
+        ? String(round.answer)
+        : round.options[round.correctIndex];
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.amber)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`## ⏰ ${meta.title} Süresi Doldu!`),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `Kimse doğru cevabı bulamadı.`,
+          `> ✅ **Doğru Cevap:** \`${answerDisplay}\``,
+          `> 📊 **Toplam Deneme:** \`${round.attempts}\``,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent('-# Bir sonraki etkinlikte bol şans!'),
+    );
+}
+
 export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder {
   const channelText = settings.eventChannelId
     ? `<#${settings.eventChannelId}>`
     : '`Ayarlı değil (/etkinlik-ayar kanal)`';
   const roleText = settings.eventRoleId ? `<@&${settings.eventRoleId}>` : '`Ayarlı değil`';
   const intervalMinutes = Math.round(settings.guessIntervalMs / 60_000);
+  const modeLabel =
+    settings.autoEventMode === 'guess_only'
+      ? '🎯 Yalnızca Sayı Tahmini'
+      : '🎲 Karışık (Sayı, Kelime, Matematik, Bilgi)';
 
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.purple)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        [`## 🎪 Etkinlik & Sayı Tahmini Ayarları`, `Sunucu etkinlik sohbeti yapılandırması:`].join(
-          '\n',
-        ),
+        [`## 🎪 Etkinlik Ayarları`, `Sunucu etkinlik sohbeti yapılandırması:`].join('\n'),
       ),
     )
     .addSeparatorComponents(sep())
@@ -126,9 +296,10 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
         [
           `> 💬 **Etkinlik Kanalı:** ${channelText}`,
           `> 🎭 **Etkinlik Rolü:** ${roleText}`,
-          `> 🎯 **Otomatik Sayı Tahmini:** ${settings.guessEnabled ? '✅ Açık' : '❌ Kapalı'}`,
+          `> 🎪 **Otomatik Etkinlikler:** ${settings.guessEnabled ? '✅ Açık' : '❌ Kapalı'}`,
+          `> 🔀 **Otomatik Mod:** ${modeLabel}`,
           `> 🔢 **Sayı Aralığı:** \`${settings.guessMin} - ${settings.guessMax}\``,
-          `> 💎 **Kazanan Ödülü:** \`+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 💎 **Ödül:** \`+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> ⏱️ **Otomatik Aralık:** \`${intervalMinutes} dakika\``,
         ].join('\n'),
       ),
@@ -136,7 +307,7 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
     .addSeparatorComponents(sep(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Hemen başlatmak için `/etkinlik sayi-tahmini`, ayar için `/etkinlik-ayar` komutlarını kullan.',
+        '-# Etkinlikler: `/etkinlik sayi-tahmini`, `/etkinlik kelime`, `/etkinlik matematik`, `/etkinlik bilgi`, `/etkinlik rastgele`.',
       ),
     );
 }

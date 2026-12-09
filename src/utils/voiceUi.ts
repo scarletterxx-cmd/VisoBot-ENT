@@ -167,7 +167,7 @@ export function buildVoiceConfigCard(settings: GuildSettings): ContainerBuilder 
           `> ⏱️ **Ödül Aralığı & Puanı:** Her \`${settings.voiceIntervalMinutes} dakika\` → \`+${settings.voiceRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 👥 **Minimum Aktif Üye:** \`${settings.voiceMinMembers} kişi\``,
           `> 🎉 **Ses Happy Hour:** ${settings.voiceHappyHourEnabled ? '✅ Açık' : '❌ Kapalı'}`,
-          `> 🔥 **Happy Hour Tetiği & Ödülü:** \`${settings.voiceHappyHourTriggerUsers} aktif üye\` → \`+${settings.voiceHappyHourRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 🕒 **Ses Happy Hour Kuralı:** Her saat başı (\`xx:00\`) **%${settings.voiceHappyHourChancePercent}** şans • \`${settings.voiceHappyHourTriggerUsers}+ aktif üye\` → \`+${settings.voiceHappyHourRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 📢 **Duyuru Kanalı:** ${announceText}`,
         ].join('\n'),
       ),

@@ -1,6 +1,14 @@
+import { randomInt } from 'node:crypto';
+import type { Message } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
-import { buildNumberGuessStartCard, buildNumberGuessTimeoutCard } from './eventUi.js';
+import type { ActiveQuickRound, QuickEventType } from '../services/quickEventService.js';
+import {
+  buildNumberGuessStartCard,
+  buildNumberGuessTimeoutCard,
+  buildQuickEventStartCard,
+  buildQuickEventTimeoutCard,
+} from './eventUi.js';
 import { logger } from './logger.js';
 import { v2Payload } from './ui.js';
 
@@ -15,6 +23,14 @@ export type LaunchNumberGuessResult =
     }
   | { ok: false; message: string };
 
+export type LaunchQuickEventResult =
+  | {
+      ok: true;
+      channelId: string;
+      round: ActiveQuickRound;
+    }
+  | { ok: false; message: string };
+
 export async function launchNumberGuessRound(
   client: VisoClient,
   guildId: string,
@@ -26,6 +42,14 @@ export async function launchNumberGuessRound(
     durationMs?: number;
   },
 ): Promise<LaunchNumberGuessResult> {
+  const existingQuick = client.quickEvents.getActiveRound(guildId);
+  if (existingQuick) {
+    return {
+      ok: false,
+      message: `Şu anda <#${existingQuick.channelId}> kanalında devam eden bir etkinlik zaten var.`,
+    };
+  }
+
   const settings = await client.engagement.getGuildSettings(guildId);
   const min = overrides?.min ?? settings.guessMin;
   const max = overrides?.max ?? settings.guessMax;
@@ -99,6 +123,141 @@ export async function launchNumberGuessRound(
   };
 }
 
+export async function launchQuickEventRound(
+  client: VisoClient,
+  guildId: string,
+  channelId: string,
+  type: QuickEventType,
+  overrides?: {
+    rewardPoints?: number;
+    durationMs?: number;
+  },
+): Promise<LaunchQuickEventResult> {
+  const existingGuess = client.numberGuess.getActiveRound(guildId);
+  if (existingGuess) {
+    return {
+      ok: false,
+      message: `Şu anda <#${existingGuess.channelId}> kanalında devam eden bir Sayı Tahmini turu zaten var.`,
+    };
+  }
+
+  const settings = await client.engagement.getGuildSettings(guildId);
+  const rewardPoints =
+    overrides?.rewardPoints ??
+    settings.guessRewardPoints ??
+    ECONOMY_CONFIG.quickEvents.defaultRewardPoints;
+  const durationMs = overrides?.durationMs ?? ECONOMY_CONFIG.quickEvents.roundDurationMs;
+
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isTextBased() || !('send' in channel)) {
+    return {
+      ok: false,
+      message: `<#${channelId}> kanalına erişilemiyor veya metin kanalı değil.`,
+    };
+  }
+
+  let startMessagePromise: Promise<Message | null> | null = null;
+
+  const started = client.quickEvents.startRound({
+    guildId,
+    channelId,
+    type,
+    rewardPoints,
+    durationMs,
+    onTimeout: (round) => {
+      void (async () => {
+        if (round.type === 'bilgi' && startMessagePromise) {
+          const startMsg = await startMessagePromise;
+          if (startMsg) {
+            await startMsg
+              .edit({
+                components: [
+                  buildQuickEventStartCard(round, {
+                    mentionRoleId: settings.eventRoleId,
+                    disabledButtons: true,
+                  }),
+                ],
+              })
+              .catch(() => {});
+          }
+        }
+        const timeoutCard = buildQuickEventTimeoutCard(round);
+        await channel.send(v2Payload(timeoutCard)).catch((err: unknown) => {
+          logger.warn({ err, channelId }, 'Failed to send quick event timeout card');
+        });
+      })();
+    },
+  });
+
+  if (!started.ok) {
+    return {
+      ok: false,
+      message: `Şu anda <#${started.existingChannelId}> kanalında devam eden bir etkinlik zaten var.`,
+    };
+  }
+
+  try {
+    startMessagePromise = channel
+      .send({
+        ...v2Payload(
+          buildQuickEventStartCard(started.round, {
+            mentionRoleId: settings.eventRoleId,
+          }),
+        ),
+        allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { roles: [] },
+      })
+      .catch((err: unknown) => {
+        logger.warn({ err, channelId }, 'Failed to post quick event start card');
+        return null;
+      });
+    const sent = await startMessagePromise;
+    if (!sent) {
+      return {
+        ok: false,
+        message: `<#${channelId}> kanalına etkinlik mesajı gönderilemedi; bot yetkilerini kontrol et.`,
+      };
+    }
+  } catch (err) {
+    logger.warn({ err, channelId }, 'Failed to post quick event start card');
+    return {
+      ok: false,
+      message: `<#${channelId}> kanalına etkinlik mesajı gönderilemedi; bot yetkilerini kontrol et.`,
+    };
+  }
+
+  return {
+    ok: true,
+    channelId,
+    round: started.round,
+  };
+}
+
+const ALL_EVENT_TYPES = ['sayi-tahmini', 'kelime', 'matematik', 'bilgi'] as const;
+
+export async function launchRandomEventRound(
+  client: VisoClient,
+  guildId: string,
+  channelId: string,
+  rewardPoints?: number,
+) {
+  const chosen = ALL_EVENT_TYPES[randomInt(ALL_EVENT_TYPES.length)]!;
+  if (chosen === 'sayi-tahmini') {
+    return launchNumberGuessRound(
+      client,
+      guildId,
+      channelId,
+      rewardPoints !== undefined ? { rewardPoints } : undefined,
+    );
+  }
+  return launchQuickEventRound(
+    client,
+    guildId,
+    channelId,
+    chosen,
+    rewardPoints !== undefined ? { rewardPoints } : undefined,
+  );
+}
+
 export async function rescheduleGuildNumberGuess(
   client: VisoClient,
   guildId: string,
@@ -107,6 +266,10 @@ export async function rescheduleGuildNumberGuess(
   client.numberGuess.scheduleGuildAutoRound(settings, async (targetGuildId) => {
     const latest = await client.engagement.getGuildSettings(targetGuildId);
     if (!latest.guessEnabled || !latest.eventChannelId) return;
-    await launchNumberGuessRound(client, targetGuildId, latest.eventChannelId);
+    if (latest.autoEventMode === 'guess_only') {
+      await launchNumberGuessRound(client, targetGuildId, latest.eventChannelId);
+    } else {
+      await launchRandomEventRound(client, targetGuildId, latest.eventChannelId);
+    }
   });
 }

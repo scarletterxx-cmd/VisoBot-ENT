@@ -14,6 +14,7 @@ import {
 import { handleShopButton, handleShopSelectMenu } from '../handlers/shopInteractionHandler.js';
 import type { LeaderboardCategory } from '../services/engagementService.js';
 import type { BotEvent } from '../types/command.js';
+import { buildQuickEventStartCard, buildQuickEventWinCard } from '../utils/eventUi.js';
 import { logger } from '../utils/logger.js';
 import {
   buildInfoCard,
@@ -40,6 +41,64 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
 
   const client = interaction.client as VisoClient;
   const [namespace, arg1, arg2] = interaction.customId.split(':');
+
+  if (namespace === 'trivia' && arg1 && arg2 !== undefined) {
+    const choiceIndex = Number(arg2);
+    const outcome = await client.quickEvents.handleTriviaClick({
+      guildId: interaction.guildId,
+      channelId: interaction.channelId,
+      roundId: arg1,
+      userId: interaction.user.id,
+      choiceIndex,
+    });
+
+    if (outcome.type === 'not_found') {
+      const card = buildInfoCard({
+        title: '⏰ Süre Doldu',
+        description: 'Bu bilgi yarışması turu zaten sona erdi.',
+        color: UI_COLORS.amber,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    if (outcome.type === 'already_tried') {
+      const card = buildInfoCard({
+        title: '🚫 Hakkın Doldu',
+        description: 'Bu soruda yalnızca 1 cevap hakkın bulunuyor.',
+        color: UI_COLORS.amber,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    if (outcome.type === 'wrong') {
+      const card = buildInfoCard({
+        title: '❌ Yanlış Cevap',
+        description: 'Maalesef bu seçenek doğru değil! Bir sonraki soruda bol şans.',
+        color: UI_COLORS.rose,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return;
+    }
+
+    await interaction.update({
+      components: [buildQuickEventStartCard(outcome.round, { disabledButtons: true })],
+    });
+    const winCard = buildQuickEventWinCard({
+      eventType: 'bilgi',
+      winnerId: interaction.user.id,
+      answerDisplay: outcome.answerDisplay,
+      attempts: outcome.attempts,
+      rewardPoints: outcome.rewardPoints,
+      totalVisoPoints: outcome.totalVisoPoints,
+    });
+    await interaction.followUp({
+      ...v2Payload(winCard),
+      allowedMentions: { users: [interaction.user.id] },
+    });
+    return;
+  }
 
   if (namespace === 'siralama') {
     const category: LeaderboardCategory =

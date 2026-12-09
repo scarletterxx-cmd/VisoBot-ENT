@@ -8,6 +8,7 @@ import { EngagementService } from '../src/services/engagementService.js';
 import { HappyHourService } from '../src/services/happyHourService.js';
 import { NumberGuessService } from '../src/services/numberGuessService.js';
 import { PrivateRoomService } from '../src/services/privateRoomService.js';
+import { QuickEventService } from '../src/services/quickEventService.js';
 import { ShopService } from '../src/services/shopService.js';
 import { VoiceActivityService } from '../src/services/voiceActivityService.js';
 
@@ -18,6 +19,7 @@ describe('loadCommands', () => {
     const happyHour = new HappyHourService(engagement);
     const rooms = new PrivateRoomService(repo, engagement);
     const numberGuess = new NumberGuessService(engagement);
+    const quickEvents = new QuickEventService(engagement);
     const shop = new ShopService(repo, engagement);
     const voiceActivity = new VoiceActivityService(engagement);
     const client = new VisoClient(
@@ -28,6 +30,7 @@ describe('loadCommands', () => {
       numberGuess,
       shop,
       voiceActivity,
+      quickEvents,
     );
 
     const commands = await loadCommands(client);
@@ -60,6 +63,7 @@ describe('loadCommands', () => {
     happyHour.dispose();
     rooms.dispose();
     numberGuess.dispose();
+    quickEvents.dispose();
     shop.dispose();
     voiceActivity.dispose();
     await client.destroy();

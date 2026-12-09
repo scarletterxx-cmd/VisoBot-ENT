@@ -26,7 +26,7 @@ interface ActiveVoiceHappyHour {
 
 interface VoiceChannelSessionState {
   active: ActiveVoiceHappyHour | null;
-  cooldownUntilMs: number;
+  lastCheckedHourKey: string | null;
 }
 
 export function isEligibleVoiceState(params: {
@@ -56,32 +56,71 @@ export type VoiceHappyHourEvaluation =
 export class VoiceActivityService {
   private readonly engagement: EngagementService;
   private readonly now: () => number;
+  private readonly random: () => number;
+  private readonly timeZone: string;
   private readonly channels = new Map<string, VoiceChannelSessionState>();
   private readonly happyHourStartMessages = new Map<string, Promise<Message[]>>();
   private readonly deleteTimers = new Set<ReturnType<typeof setTimeout>>();
+  private alignTimer: ReturnType<typeof setTimeout> | null = null;
   private tickInterval: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
   private tickInFlight = false;
 
-  constructor(engagement: EngagementService, options?: { now?: () => number }) {
+  constructor(
+    engagement: EngagementService,
+    options?: {
+      now?: () => number;
+      random?: () => number;
+      timeZone?: string;
+    },
+  ) {
     this.engagement = engagement;
     this.now = options?.now ?? (() => Date.now());
+    this.random = options?.random ?? (() => Math.random());
+    this.timeZone = options?.timeZone ?? 'Europe/Istanbul';
   }
 
   start(client: Client): void {
     this.client = client;
-    if (this.tickInterval) return;
+    if (this.alignTimer || this.tickInterval) return;
 
-    this.tickInterval = setInterval(() => {
+    // Align ticks near :05 of every minute so xx:00 top-of-hour rolls never drift past minute 0.
+    const msIntoMinute = this.now() % 60_000;
+    const delayToNextMinute05 = (65_000 - msIntoMinute) % 60_000 || 60_000;
+
+    this.alignTimer = setTimeout(() => {
+      this.alignTimer = null;
       void this.runTick();
-    }, ECONOMY_CONFIG.voice.tickIntervalMs);
-    this.tickInterval.unref();
+      this.tickInterval = setInterval(() => {
+        void this.runTick();
+      }, ECONOMY_CONFIG.voice.tickIntervalMs);
+      this.tickInterval.unref();
+    }, delayToNextMinute05);
+    this.alignTimer.unref();
+  }
+
+  private getHourContext(timestampMs: number): { hourKey: string; minute: number } {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: this.timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(timestampMs));
+
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+    return {
+      hourKey: `${get('year')}-${get('month')}-${get('day')}T${get('hour')}`,
+      minute: Number(get('minute')),
+    };
   }
 
   private getChannelState(key: string): VoiceChannelSessionState {
     let state = this.channels.get(key);
     if (!state) {
-      state = { active: null, cooldownUntilMs: 0 };
+      state = { active: null, lastCheckedHourKey: null };
       this.channels.set(key, state);
     }
     return state;
@@ -178,7 +217,6 @@ export class VoiceActivityService {
         const winners = Array.from(state.active.rewardedUsers);
         const rewardPoints = state.active.rewardPoints;
         state.active = null;
-        state.cooldownUntilMs = timestamp + ECONOMY_CONFIG.voice.happyHourCooldownMs;
         onEnd(winners, rewardPoints);
         return { type: 'none' };
       }
@@ -206,11 +244,23 @@ export class VoiceActivityService {
       return { type: 'none' };
     }
 
-    if (timestamp < state.cooldownUntilMs) {
+    const { hourKey, minute } = this.getHourContext(timestamp);
+    if (minute !== 0) {
       return { type: 'none' };
     }
 
     if (eligibleUserIds.length < settings.voiceHappyHourTriggerUsers) {
+      return { type: 'none' };
+    }
+
+    if (state.lastCheckedHourKey === hourKey) {
+      return { type: 'none' };
+    }
+
+    // Roll strictly once per xx:00 hour once minimum voice population is reached
+    state.lastCheckedHourKey = hourKey;
+    const chance = Math.max(0, Math.min(100, settings.voiceHappyHourChancePercent)) / 100;
+    if (this.random() >= chance) {
       return { type: 'none' };
     }
 
@@ -229,7 +279,6 @@ export class VoiceActivityService {
       const winners = Array.from(current.active.rewardedUsers);
       const pts = current.active.rewardPoints;
       current.active = null;
-      current.cooldownUntilMs = this.now() + ECONOMY_CONFIG.voice.happyHourCooldownMs;
       onEnd(winners, pts);
     }, ECONOMY_CONFIG.voice.happyHourDurationMs);
     timer.unref();
@@ -399,6 +448,10 @@ export class VoiceActivityService {
   }
 
   dispose(): void {
+    if (this.alignTimer) {
+      clearTimeout(this.alignTimer);
+      this.alignTimer = null;
+    }
     if (this.tickInterval) {
       clearInterval(this.tickInterval);
       this.tickInterval = null;

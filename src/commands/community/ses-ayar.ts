@@ -70,6 +70,14 @@ export const sesAyarCommand: SlashCommand = {
             .setMaxValue(50)
             .setRequired(false),
         )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('sans')
+            .setDescription('Her saat başı (xx:00) başlama ihtimali yüzdesi (varsayılan: 30)')
+            .setMinValue(1)
+            .setMaxValue(100)
+            .setRequired(false),
+        )
         .addChannelOption((opt) =>
           opt
             .setName('duyuru_kanali')
@@ -126,6 +134,7 @@ export const sesAyarCommand: SlashCommand = {
       const enabled = interaction.options.getBoolean('durum');
       const triggerUsers = interaction.options.getInteger('kisi_sayisi');
       const rewardPoints = interaction.options.getInteger('odul');
+      const chancePercent = interaction.options.getInteger('sans');
       const channel = interaction.options.getChannel('duyuru_kanali');
       const resetChannel = interaction.options.getBoolean('kanal_sifirla') ?? false;
 
@@ -133,6 +142,7 @@ export const sesAyarCommand: SlashCommand = {
         ...(enabled !== null ? { voiceHappyHourEnabled: enabled } : {}),
         ...(triggerUsers !== null ? { voiceHappyHourTriggerUsers: triggerUsers } : {}),
         ...(rewardPoints !== null ? { voiceHappyHourRewardPoints: rewardPoints } : {}),
+        ...(chancePercent !== null ? { voiceHappyHourChancePercent: chancePercent } : {}),
         ...(resetChannel
           ? { voiceAnnounceChannelId: null }
           : channel

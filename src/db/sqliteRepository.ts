@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { RepTagKey } from '../config/economy.js';
 import type { BotRepository } from './repository.js';
 import type {
+  AutoEventMode,
   ChatPermKey,
   ClaimDailyOutcome,
   GiveRepResult,
@@ -50,6 +51,7 @@ interface GuildSettingsRow {
   voice_min_members: number;
   voice_happy_hour_enabled: number;
   voice_happy_hour_trigger_users: number;
+  voice_happy_hour_chance_percent: number;
   voice_happy_hour_reward_points: number;
   voice_announce_channel_id: string | null;
   room_category_id: string | null;
@@ -62,6 +64,7 @@ interface GuildSettingsRow {
   event_channel_id: string | null;
   event_role_id: string | null;
   guess_enabled: number;
+  auto_event_mode: AutoEventMode;
   guess_min: number;
   guess_max: number;
   guess_reward_points: number;
@@ -197,6 +200,7 @@ export class SqliteRepository implements BotRepository {
       voiceMinMembers: row.voice_min_members,
       voiceHappyHourEnabled: row.voice_happy_hour_enabled === 1,
       voiceHappyHourTriggerUsers: row.voice_happy_hour_trigger_users,
+      voiceHappyHourChancePercent: row.voice_happy_hour_chance_percent,
       voiceHappyHourRewardPoints: row.voice_happy_hour_reward_points,
       voiceAnnounceChannelId: row.voice_announce_channel_id,
       roomCategoryId: row.room_category_id,
@@ -209,6 +213,7 @@ export class SqliteRepository implements BotRepository {
       eventChannelId: row.event_channel_id,
       eventRoleId: row.event_role_id,
       guessEnabled: row.guess_enabled === 1,
+      autoEventMode: row.auto_event_mode === 'guess_only' ? 'guess_only' : 'all',
       guessMin: row.guess_min,
       guessMax: row.guess_max,
       guessRewardPoints: row.guess_reward_points,
@@ -291,13 +296,15 @@ export class SqliteRepository implements BotRepository {
            guild_id, rep_giver_cooldown_ms, rep_target_cooldown_ms, rep_reward_points,
            reply_rep_enabled, rep_reaction_emoji, rep_log_channel_id, happy_hour_enabled,
            voice_activity_enabled, voice_interval_minutes, voice_reward_points, voice_min_members,
-           voice_happy_hour_enabled, voice_happy_hour_trigger_users, voice_happy_hour_reward_points, voice_announce_channel_id,
+           voice_happy_hour_enabled, voice_happy_hour_trigger_users, voice_happy_hour_chance_percent,
+           voice_happy_hour_reward_points, voice_announce_channel_id,
            room_category_id, room_min_rep, room_price_1d, room_price_7d, room_price_30d,
            room_info_channel_id, room_info_message_id,
-           event_channel_id, event_role_id, guess_enabled, guess_min, guess_max, guess_reward_points, guess_interval_ms,
+           event_channel_id, event_role_id, guess_enabled, auto_event_mode, guess_min, guess_max,
+           guess_reward_points, guess_interval_ms,
            main_chat_channel_id, shop_channel_id, shop_message_id, updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id) DO UPDATE SET
            rep_giver_cooldown_ms = excluded.rep_giver_cooldown_ms,
            rep_target_cooldown_ms = excluded.rep_target_cooldown_ms,
@@ -312,6 +319,7 @@ export class SqliteRepository implements BotRepository {
            voice_min_members = excluded.voice_min_members,
            voice_happy_hour_enabled = excluded.voice_happy_hour_enabled,
            voice_happy_hour_trigger_users = excluded.voice_happy_hour_trigger_users,
+           voice_happy_hour_chance_percent = excluded.voice_happy_hour_chance_percent,
            voice_happy_hour_reward_points = excluded.voice_happy_hour_reward_points,
            voice_announce_channel_id = excluded.voice_announce_channel_id,
            room_category_id = excluded.room_category_id,
@@ -324,6 +332,7 @@ export class SqliteRepository implements BotRepository {
            event_channel_id = excluded.event_channel_id,
            event_role_id = excluded.event_role_id,
            guess_enabled = excluded.guess_enabled,
+           auto_event_mode = excluded.auto_event_mode,
            guess_min = excluded.guess_min,
            guess_max = excluded.guess_max,
            guess_reward_points = excluded.guess_reward_points,
@@ -348,6 +357,7 @@ export class SqliteRepository implements BotRepository {
         settings.voiceMinMembers,
         settings.voiceHappyHourEnabled ? 1 : 0,
         settings.voiceHappyHourTriggerUsers,
+        settings.voiceHappyHourChancePercent,
         settings.voiceHappyHourRewardPoints,
         settings.voiceAnnounceChannelId,
         settings.roomCategoryId,
@@ -360,6 +370,7 @@ export class SqliteRepository implements BotRepository {
         settings.eventChannelId,
         settings.eventRoleId,
         settings.guessEnabled ? 1 : 0,
+        settings.autoEventMode,
         settings.guessMin,
         settings.guessMax,
         settings.guessRewardPoints,

@@ -82,6 +82,16 @@ export const etkinlikAyarCommand: SlashCommand = {
             .setName('rol_sifirla')
             .setDescription('Etkinlik rol etiketini kaldır')
             .setRequired(false),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('mod')
+            .setDescription('Otomatik turlarda hangi etkinlikler açılsın?')
+            .setRequired(false)
+            .addChoices(
+              { name: '🎲 Karışık (Sayı, Kelime, Matematik, Bilgi)', value: 'all' },
+              { name: '🎯 Yalnızca Sayı Tahmini', value: 'guess_only' },
+            ),
         ),
     ),
   cooldown: 3,
@@ -126,6 +136,7 @@ export const etkinlikAyarCommand: SlashCommand = {
       const intervalMin = interaction.options.getInteger('aralik_dakika');
       const role = interaction.options.getRole('rol');
       const resetRole = interaction.options.getBoolean('rol_sifirla') ?? false;
+      const mode = interaction.options.getString('mod') as 'all' | 'guess_only' | null;
 
       const nextMin = min ?? current.guessMin;
       const nextMax = max ?? current.guessMax;
@@ -141,6 +152,7 @@ export const etkinlikAyarCommand: SlashCommand = {
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(enabled !== null ? { guessEnabled: enabled } : {}),
+        ...(mode !== null ? { autoEventMode: mode } : {}),
         guessMin: nextMin,
         guessMax: nextMax,
         ...(reward !== null ? { guessRewardPoints: reward } : {}),

@@ -88,12 +88,12 @@ export const ECONOMY_CONFIG = {
     happyHourEnabled: true,
     /** Active non-deafened members in a voice channel needed to start Voice Happy Hour. */
     happyHourTriggerUsers: 4,
+    /** Chance percentage (0-100) at each top of the hour (xx:00) to trigger Voice Happy Hour. */
+    happyHourChancePercent: 30,
     /** Duration of an active Voice Happy Hour window (2 minutes). */
     happyHourDurationMs: 2 * 60 * 1000,
     /** VisoPuan awarded once per participant during Voice Happy Hour. */
     happyHourRewardPoints: 5,
-    /** Cooldown before Voice Happy Hour can re-trigger in the same voice channel (15 minutes). */
-    happyHourCooldownMs: 15 * 60 * 1000,
     /** Delay after Voice Happy Hour ends before cleaning up its announcement messages (5 minutes). */
     happyHourMessageDeleteDelayMs: 5 * 60 * 1000,
   },
@@ -116,6 +116,10 @@ export const ECONOMY_CONFIG = {
     roundDurationMs: 2 * 60 * 1000,
     autoIntervalMs: 30 * 60 * 1000,
     guessCooldownMs: 2500,
+  },
+  quickEvents: {
+    roundDurationMs: 90 * 1000,
+    defaultRewardPoints: 8,
   },
   shop: {
     defaultColorPrice: 25,

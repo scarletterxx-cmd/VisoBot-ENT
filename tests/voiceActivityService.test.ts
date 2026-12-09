@@ -66,20 +66,38 @@ describe('VoiceActivityService & Rep Card payload', () => {
     ).toBe(false);
   });
 
-  it('triggers Voice Happy Hour, rewards participants once, and respects cooldown', async () => {
+  it('triggers Voice Happy Hour only at xx:00 with 30% chance when 4+ eligible members are present', async () => {
     vi.useFakeTimers();
-    let nowMs = Date.UTC(2026, 2, 1, 18, 0, 0);
+    // 18:15 UTC -> 21:15 Europe/Istanbul (not xx:00)
+    let nowMs = Date.UTC(2026, 2, 1, 18, 15, 0);
+    let randomValue = 0.1; // within 30%
 
     const repo = new SqliteRepository(createDatabase(':memory:'));
     cleanups.push(() => repo.close());
 
     const engagement = new EngagementService(repo, { now: () => nowMs });
-    const voiceActivity = new VoiceActivityService(engagement, { now: () => nowMs });
+    const voiceActivity = new VoiceActivityService(engagement, {
+      now: () => nowMs,
+      random: () => randomValue,
+      timeZone: 'Europe/Istanbul',
+    });
     cleanups.push(() => voiceActivity.dispose());
 
     const settings = await engagement.getGuildSettings(GUILD_ID);
     const onEnd = vi.fn();
 
+    // Off-hour (xx:15): never triggers even with 4 members and low roll
+    const offHour = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u2', 'u3', 'u4'],
+      settings,
+      onEnd,
+    });
+    expect(offHour).toEqual({ type: 'none' });
+
+    // Top of the hour 22:00 Istanbul (19:00 UTC) with only 3 members: does not trigger or burn roll
+    nowMs = Date.UTC(2026, 2, 1, 19, 0, 5);
     const belowThreshold = await voiceActivity.evaluateHappyHourPresence({
       guildId: GUILD_ID,
       channelId: CHANNEL_ID,
@@ -89,6 +107,31 @@ describe('VoiceActivityService & Rep Card payload', () => {
     });
     expect(belowThreshold).toEqual({ type: 'none' });
 
+    // Same 22:00 minute, failed roll (0.50 >= 0.30) marks the hour checked
+    randomValue = 0.5;
+    const failedRoll = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u2', 'u3', 'u4'],
+      settings,
+      onEnd,
+    });
+    expect(failedRoll).toEqual({ type: 'none' });
+
+    // Re-checking in the same hour 22:00 does NOT roll a second time
+    randomValue = 0.05;
+    const secondTrySameHour = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u2', 'u3', 'u4'],
+      settings,
+      onEnd,
+    });
+    expect(secondTrySameHour).toEqual({ type: 'none' });
+
+    // Next hour 23:00 Istanbul (20:00 UTC) with winning roll (0.20 < 0.30): starts!
+    nowMs = Date.UTC(2026, 2, 1, 20, 0, 5);
+    randomValue = 0.2;
     const started = await voiceActivity.evaluateHappyHourPresence({
       guildId: GUILD_ID,
       channelId: CHANNEL_ID,
@@ -102,8 +145,8 @@ describe('VoiceActivityService & Rep Card payload', () => {
       expect(started.rewardPoints).toBe(ECONOMY_CONFIG.voice.happyHourRewardPoints);
     }
 
-    // Late joiner while Voice Happy Hour is active gets rewarded once, existing users do not duplicate
-    nowMs += 30_000;
+    // Late joiner during active window (23:01) gets rewarded once
+    nowMs += 60_000;
     const joiner = await voiceActivity.evaluateHappyHourPresence({
       guildId: GUILD_ID,
       channelId: CHANNEL_ID,
@@ -122,19 +165,10 @@ describe('VoiceActivityService & Rep Card payload', () => {
     expect(u1Profile.visoPoints).toBe(ECONOMY_CONFIG.voice.happyHourRewardPoints);
     expect(u5Profile.visoPoints).toBe(ECONOMY_CONFIG.voice.happyHourRewardPoints);
 
-    // Advance timer to end session -> enters cooldown
+    // Advance timer to end session
     nowMs += ECONOMY_CONFIG.voice.happyHourDurationMs;
     await vi.advanceTimersByTimeAsync(ECONOMY_CONFIG.voice.happyHourDurationMs);
     expect(onEnd).toHaveBeenCalledTimes(1);
-
-    const duringCooldown = await voiceActivity.evaluateHappyHourPresence({
-      guildId: GUILD_ID,
-      channelId: CHANNEL_ID,
-      eligibleUserIds: ['u1', 'u2', 'u3', 'u4'],
-      settings,
-      onEnd,
-    });
-    expect(duringCooldown).toEqual({ type: 'none' });
   });
 
   it('builds Rep Card payload with attachment when base64 image data is provided', () => {

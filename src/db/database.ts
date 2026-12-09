@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   voice_min_members INTEGER NOT NULL DEFAULT 2,
   voice_happy_hour_enabled INTEGER NOT NULL DEFAULT 1,
   voice_happy_hour_trigger_users INTEGER NOT NULL DEFAULT 4,
+  voice_happy_hour_chance_percent INTEGER NOT NULL DEFAULT 30,
   voice_happy_hour_reward_points INTEGER NOT NULL DEFAULT 5,
   voice_announce_channel_id TEXT,
   room_category_id TEXT,
@@ -78,6 +79,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   event_channel_id TEXT,
   event_role_id TEXT,
   guess_enabled INTEGER NOT NULL DEFAULT 1,
+  auto_event_mode TEXT NOT NULL DEFAULT 'all',
   guess_min INTEGER NOT NULL DEFAULT 1,
   guess_max INTEGER NOT NULL DEFAULT 100,
   guess_reward_points INTEGER NOT NULL DEFAULT 10,
@@ -189,6 +191,12 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(
     db,
     'guild_settings',
+    'voice_happy_hour_chance_percent',
+    'INTEGER NOT NULL DEFAULT 30',
+  );
+  ensureColumn(
+    db,
+    'guild_settings',
     'voice_happy_hour_reward_points',
     'INTEGER NOT NULL DEFAULT 5',
   );
@@ -203,6 +211,7 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'guild_settings', 'event_channel_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'event_role_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'guess_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'auto_event_mode', "TEXT NOT NULL DEFAULT 'all'");
   ensureColumn(db, 'guild_settings', 'guess_min', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'guild_settings', 'guess_max', 'INTEGER NOT NULL DEFAULT 100');
   ensureColumn(db, 'guild_settings', 'guess_reward_points', 'INTEGER NOT NULL DEFAULT 10');

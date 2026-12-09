@@ -4,6 +4,7 @@ export type RepSource = 'command' | 'reply';
 export type LeaderboardCategory = 'rep' | 'visopuan' | 'seri' | 'ses';
 export type ShopCategory = 'color' | 'special_role' | 'chat_perm';
 export type ChatPermKey = 'attach_files' | 'external_stickers';
+export type AutoEventMode = 'all' | 'guess_only';
 
 export interface GuildSettings {
   guildId: string;
@@ -20,6 +21,7 @@ export interface GuildSettings {
   voiceMinMembers: number;
   voiceHappyHourEnabled: boolean;
   voiceHappyHourTriggerUsers: number;
+  voiceHappyHourChancePercent: number;
   voiceHappyHourRewardPoints: number;
   voiceAnnounceChannelId: string | null;
   roomCategoryId: string | null;
@@ -32,6 +34,7 @@ export interface GuildSettings {
   eventChannelId: string | null;
   eventRoleId: string | null;
   guessEnabled: boolean;
+  autoEventMode: AutoEventMode;
   guessMin: number;
   guessMax: number;
   guessRewardPoints: number;

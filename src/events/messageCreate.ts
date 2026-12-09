@@ -2,7 +2,7 @@ import { Events, type Message } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { BotEvent } from '../types/command.js';
-import { buildNumberGuessWinCard } from '../utils/eventUi.js';
+import { buildNumberGuessWinCard, buildQuickEventWinCard } from '../utils/eventUi.js';
 import { logger } from '../utils/logger.js';
 import { dispatchRepLog } from '../utils/repLog.js';
 import { parseRepReply } from '../utils/repParser.js';
@@ -26,7 +26,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     const client = message.client as VisoClient;
     const settings = await client.engagement.getGuildSettings(message.guildId);
 
-    // 1. Number Guess Event handling (when active in this channel)
+    // 1. Number Guess & Quick Event handling (when active in this channel)
     const guessOutcome = await client.numberGuess.handleGuess({
       guildId: message.guildId,
       channelId: message.channelId,
@@ -53,6 +53,29 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       await message.react('⬇️').catch(() => {});
     } else if (guessOutcome.type === 'cooldown') {
       await message.react('⏳').catch(() => {});
+    }
+
+    const quickOutcome = await client.quickEvents.handleChatAnswer({
+      guildId: message.guildId,
+      channelId: message.channelId,
+      userId: message.author.id,
+      content: message.content,
+    });
+
+    if (quickOutcome.type === 'won') {
+      await message.react('🎉').catch(() => {});
+      const winCard = buildQuickEventWinCard({
+        eventType: quickOutcome.eventType,
+        winnerId: message.author.id,
+        answerDisplay: quickOutcome.answerDisplay,
+        attempts: quickOutcome.attempts,
+        rewardPoints: quickOutcome.rewardPoints,
+        totalVisoPoints: quickOutcome.totalVisoPoints,
+      });
+      await message.reply({
+        ...v2Payload(winCard),
+        allowedMentions: { users: [message.author.id] },
+      });
     }
 
     // 2. Happy Hour tracking & rewards
