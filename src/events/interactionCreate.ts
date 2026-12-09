@@ -23,6 +23,7 @@ import {
   UI_COLORS,
   v2Payload,
 } from '../utils/ui.js';
+import { buildVoiceConfigCard } from '../utils/voiceUi.js';
 
 const DEFAULT_COOLDOWN_SECONDS = 3;
 
@@ -41,7 +42,8 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
   const [namespace, arg1, arg2] = interaction.customId.split(':');
 
   if (namespace === 'siralama') {
-    const category: LeaderboardCategory = arg1 === 'visopuan' || arg1 === 'seri' ? arg1 : 'rep';
+    const category: LeaderboardCategory =
+      arg1 === 'visopuan' || arg1 === 'seri' || arg1 === 'ses' ? arg1 : 'rep';
     const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
     await interaction.update({
       components: [buildLeaderboardCard(category, entries)],
@@ -88,7 +90,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     return;
   }
 
-  if (namespace === 'repayar') {
+  if (namespace === 'repayar' || namespace === 'sesayar') {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       const card = buildInfoCard({
         title: '🔒 Yetki Yetersiz',
@@ -100,17 +102,33 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     }
 
     const current = await client.engagement.getGuildSettings(interaction.guildId);
+    if (namespace === 'repayar') {
+      const updated =
+        arg1 === 'toggle_reply'
+          ? await client.engagement.updateGuildSettings(interaction.guildId, {
+              replyRepEnabled: !current.replyRepEnabled,
+            })
+          : await client.engagement.updateGuildSettings(interaction.guildId, {
+              happyHourEnabled: !current.happyHourEnabled,
+            });
+
+      await interaction.update({
+        components: [buildRepConfigCard(updated)],
+      });
+      return;
+    }
+
     const updated =
-      arg1 === 'toggle_reply'
+      arg1 === 'toggle_activity'
         ? await client.engagement.updateGuildSettings(interaction.guildId, {
-            replyRepEnabled: !current.replyRepEnabled,
+            voiceActivityEnabled: !current.voiceActivityEnabled,
           })
         : await client.engagement.updateGuildSettings(interaction.guildId, {
-            happyHourEnabled: !current.happyHourEnabled,
+            voiceHappyHourEnabled: !current.voiceHappyHourEnabled,
           });
 
     await interaction.update({
-      components: [buildRepConfigCard(updated)],
+      components: [buildVoiceConfigCard(updated)],
     });
   }
 }

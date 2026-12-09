@@ -7,6 +7,7 @@ import type {
   LeaderboardEntry,
   PointTransactionEntry,
   PrivateRoom,
+  RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
   ShopItem,
@@ -23,6 +24,24 @@ export interface BotRepository {
 
   // Users & engagement
   getUser(guildId: string, userId: string): Promise<UserProfile | null>;
+  updateRepCard(
+    guildId: string,
+    userId: string,
+    patch: {
+      repCardMessage?: string | null;
+      repCardImageUrl?: string | null;
+      repCardImageData?: string | null;
+    },
+    timestamp: number,
+  ): Promise<UserProfile>;
+  recordVoiceMinutes(params: {
+    guildId: string;
+    userId: string;
+    minutes: number;
+    intervalMinutes: number;
+    rewardPoints: number;
+    timestamp: number;
+  }): Promise<RecordVoiceActivityResult>;
   getRecentRepLogs(guildId: string, userId: string, limit: number): Promise<RepLogEntry[]>;
   getRepTagCounts(guildId: string, userId: string): Promise<Partial<Record<RepTagKey, number>>>;
   getRecentPointTransactions(

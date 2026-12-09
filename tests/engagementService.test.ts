@@ -204,4 +204,72 @@ describe('EngagementService', () => {
     expect(pointsTop[0]?.userId).toBe('u1');
     expect(pointsTop[0]?.visoPoints).toBe(6);
   });
+
+  it('saves, updates, and resets custom rep card message and image fields', async () => {
+    const { service } = setup();
+
+    const initial = await service.getProfile(GUILD_ID, 'u1');
+    expect(initial.repCardMessage).toBeNull();
+    expect(initial.repCardImageUrl).toBeNull();
+
+    const updated = await service.updateRepCard(GUILD_ID, 'u1', {
+      repCardMessage: '  Sohbete renk katmaya devam!  ',
+      repCardImageUrl: 'https://example.com/banner.png',
+    });
+    expect(updated.repCardMessage).toBe('Sohbete renk katmaya devam!');
+    expect(updated.repCardImageUrl).toBe('https://example.com/banner.png');
+
+    const cleared = await service.updateRepCard(GUILD_ID, 'u1', {
+      repCardImageUrl: null,
+      repCardImageData: null,
+    });
+    expect(cleared.repCardMessage).toBe('Sohbete renk katmaya devam!');
+    expect(cleared.repCardImageUrl).toBeNull();
+  });
+
+  it('tracks active voice minutes, awards interval VisoPuan, and sorts voice leaderboard', async () => {
+    const { service } = setup();
+
+    const step1 = await service.recordVoiceMinutes({
+      guildId: GUILD_ID,
+      userId: 'u1',
+      minutes: 10,
+      intervalMinutes: 15,
+      rewardPoints: 2,
+    });
+    expect(step1).toEqual({
+      voiceMinutes: 10,
+      voiceProgressMinutes: 10,
+      awardedPoints: 0,
+      totalVisoPoints: 0,
+    });
+
+    const step2 = await service.recordVoiceMinutes({
+      guildId: GUILD_ID,
+      userId: 'u1',
+      minutes: 6,
+      intervalMinutes: 15,
+      rewardPoints: 2,
+    });
+    expect(step2).toEqual({
+      voiceMinutes: 16,
+      voiceProgressMinutes: 1,
+      awardedPoints: 2,
+      totalVisoPoints: 2,
+    });
+
+    await service.recordVoiceMinutes({
+      guildId: GUILD_ID,
+      userId: 'u2',
+      minutes: 25,
+      intervalMinutes: 15,
+      rewardPoints: 2,
+    });
+
+    const voiceTop = await service.getLeaderboard(GUILD_ID, 'ses');
+    expect(voiceTop[0]?.userId).toBe('u2');
+    expect(voiceTop[0]?.voiceMinutes).toBe(25);
+    expect(voiceTop[1]?.userId).toBe('u1');
+    expect(voiceTop[1]?.voiceMinutes).toBe(16);
+  });
 });

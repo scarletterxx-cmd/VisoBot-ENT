@@ -7,6 +7,7 @@ import type {
   LeaderboardCategory,
   LeaderboardEntry,
   PointTransactionEntry,
+  RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
   SpendPointsResult,
@@ -21,6 +22,7 @@ export type {
   LeaderboardCategory,
   LeaderboardEntry,
   PointTransactionEntry,
+  RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
   SpendPointsResult,
@@ -48,6 +50,14 @@ export class EngagementService {
       repReactionEmoji: ECONOMY_CONFIG.rep.defaultReactionEmoji,
       repLogChannelId: null,
       happyHourEnabled: true,
+      voiceActivityEnabled: true,
+      voiceIntervalMinutes: ECONOMY_CONFIG.voice.intervalMinutes,
+      voiceRewardPoints: ECONOMY_CONFIG.voice.rewardPoints,
+      voiceMinMembers: ECONOMY_CONFIG.voice.minMembers,
+      voiceHappyHourEnabled: ECONOMY_CONFIG.voice.happyHourEnabled,
+      voiceHappyHourTriggerUsers: ECONOMY_CONFIG.voice.happyHourTriggerUsers,
+      voiceHappyHourRewardPoints: ECONOMY_CONFIG.voice.happyHourRewardPoints,
+      voiceAnnounceChannelId: null,
       roomCategoryId: null,
       roomMinRep: ECONOMY_CONFIG.privateRooms.minRepRequired,
       roomPrice1d: ECONOMY_CONFIG.privateRooms.prices[1],
@@ -92,6 +102,19 @@ export class EngagementService {
       repLogChannelId:
         patch.repLogChannelId === undefined ? current.repLogChannelId : patch.repLogChannelId,
       happyHourEnabled: patch.happyHourEnabled ?? current.happyHourEnabled,
+      voiceActivityEnabled: patch.voiceActivityEnabled ?? current.voiceActivityEnabled,
+      voiceIntervalMinutes: patch.voiceIntervalMinutes ?? current.voiceIntervalMinutes,
+      voiceRewardPoints: patch.voiceRewardPoints ?? current.voiceRewardPoints,
+      voiceMinMembers: patch.voiceMinMembers ?? current.voiceMinMembers,
+      voiceHappyHourEnabled: patch.voiceHappyHourEnabled ?? current.voiceHappyHourEnabled,
+      voiceHappyHourTriggerUsers:
+        patch.voiceHappyHourTriggerUsers ?? current.voiceHappyHourTriggerUsers,
+      voiceHappyHourRewardPoints:
+        patch.voiceHappyHourRewardPoints ?? current.voiceHappyHourRewardPoints,
+      voiceAnnounceChannelId:
+        patch.voiceAnnounceChannelId === undefined
+          ? current.voiceAnnounceChannelId
+          : patch.voiceAnnounceChannelId,
       roomCategoryId:
         patch.roomCategoryId === undefined ? current.roomCategoryId : patch.roomCategoryId,
       roomMinRep: patch.roomMinRep ?? current.roomMinRep,
@@ -134,9 +157,51 @@ export class EngagementService {
         bestStreak: 0,
         lastDailyDay: null,
         lastRepGivenAt: null,
+        voiceMinutes: 0,
+        voiceProgressMinutes: 0,
+        repCardMessage: null,
+        repCardImageUrl: null,
+        repCardImageData: null,
       };
     }
     return user;
+  }
+
+  updateRepCard(
+    guildId: string,
+    userId: string,
+    patch: {
+      repCardMessage?: string | null;
+      repCardImageUrl?: string | null;
+      repCardImageData?: string | null;
+    },
+  ): Promise<UserProfile> {
+    const sanitizedPatch = {
+      ...(patch.repCardMessage !== undefined
+        ? {
+            repCardMessage: patch.repCardMessage?.trim()
+              ? patch.repCardMessage.trim().slice(0, ECONOMY_CONFIG.rep.maxCardMessageLength)
+              : null,
+          }
+        : {}),
+      ...(patch.repCardImageUrl !== undefined ? { repCardImageUrl: patch.repCardImageUrl } : {}),
+      ...(patch.repCardImageData !== undefined ? { repCardImageData: patch.repCardImageData } : {}),
+    };
+
+    return this.repo.updateRepCard(guildId, userId, sanitizedPatch, this.now());
+  }
+
+  recordVoiceMinutes(params: {
+    guildId: string;
+    userId: string;
+    minutes: number;
+    intervalMinutes: number;
+    rewardPoints: number;
+  }): Promise<RecordVoiceActivityResult> {
+    return this.repo.recordVoiceMinutes({
+      ...params,
+      timestamp: this.now(),
+    });
   }
 
   getRecentRepLogs(guildId: string, userId: string, limit = 5): Promise<RepLogEntry[]> {
@@ -229,6 +294,10 @@ export class EngagementService {
 
   awardHappyHourBonus(guildId: string, userId: string, points: number): Promise<number> {
     return this.awardBonusPoints(guildId, userId, points, 'happy_hour');
+  }
+
+  awardVoiceHappyHourBonus(guildId: string, userId: string, points: number): Promise<number> {
+    return this.awardBonusPoints(guildId, userId, points, 'voice_happy_hour');
   }
 
   async claimDaily(guildId: string, userId: string): Promise<ClaimDailyResult> {

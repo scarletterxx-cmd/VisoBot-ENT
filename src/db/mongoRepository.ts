@@ -9,6 +9,7 @@ import type {
   LeaderboardEntry,
   PointTransactionEntry,
   PrivateRoom,
+  RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
   ShopItem,
@@ -104,6 +105,11 @@ export class MongoRepository implements BotRepository {
           bestStreak: 0,
           lastDailyDay: null,
           lastRepGivenAt: null,
+          voiceMinutes: 0,
+          voiceProgressMinutes: 0,
+          repCardMessage: null,
+          repCardImageUrl: null,
+          repCardImageData: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         },
@@ -121,8 +127,13 @@ export class MongoRepository implements BotRepository {
       visoPoints: doc.visoPoints,
       streakCount: doc.streakCount,
       bestStreak: doc.bestStreak,
-      lastDailyDay: doc.lastDailyDay,
-      lastRepGivenAt: doc.lastRepGivenAt,
+      lastDailyDay: doc.lastDailyDay ?? null,
+      lastRepGivenAt: doc.lastRepGivenAt ?? null,
+      voiceMinutes: doc.voiceMinutes ?? 0,
+      voiceProgressMinutes: doc.voiceProgressMinutes ?? 0,
+      repCardMessage: doc.repCardMessage ?? null,
+      repCardImageUrl: doc.repCardImageUrl ?? null,
+      repCardImageData: doc.repCardImageData ?? null,
     };
   }
 
@@ -165,6 +176,81 @@ export class MongoRepository implements BotRepository {
   async getUser(guildId: string, userId: string): Promise<UserProfile | null> {
     const doc = await this.users.findOne({ guildId, userId });
     return doc ? this.stripUser(doc) : null;
+  }
+
+  async updateRepCard(
+    guildId: string,
+    userId: string,
+    patch: {
+      repCardMessage?: string | null;
+      repCardImageUrl?: string | null;
+      repCardImageData?: string | null;
+    },
+    timestamp: number,
+  ): Promise<UserProfile> {
+    await this.ensureUserDoc(guildId, userId, timestamp);
+    const setFields: Partial<UserDoc> = { updatedAt: timestamp };
+    if (patch.repCardMessage !== undefined) setFields.repCardMessage = patch.repCardMessage;
+    if (patch.repCardImageUrl !== undefined) setFields.repCardImageUrl = patch.repCardImageUrl;
+    if (patch.repCardImageData !== undefined) setFields.repCardImageData = patch.repCardImageData;
+
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId },
+      { $set: setFields },
+      { returnDocument: 'after' },
+    );
+
+    return this.stripUser(updated!);
+  }
+
+  async recordVoiceMinutes(params: {
+    guildId: string;
+    userId: string;
+    minutes: number;
+    intervalMinutes: number;
+    rewardPoints: number;
+    timestamp: number;
+  }): Promise<RecordVoiceActivityResult> {
+    const { guildId, userId, minutes, intervalMinutes, rewardPoints, timestamp } = params;
+    const current = await this.ensureUserDoc(guildId, userId, timestamp);
+    const safeInterval = Math.max(1, intervalMinutes);
+    const currentVoiceMinutes = current.voiceMinutes ?? 0;
+    const currentProgress = current.voiceProgressMinutes ?? 0;
+
+    const accumulated = currentProgress + minutes;
+    const cycles = Math.floor(accumulated / safeInterval);
+    const nextProgress = accumulated % safeInterval;
+    const awardedPoints = cycles * Math.max(0, rewardPoints);
+
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId },
+      {
+        $set: {
+          voiceMinutes: currentVoiceMinutes + minutes,
+          voiceProgressMinutes: nextProgress,
+          updatedAt: timestamp,
+        },
+        ...(awardedPoints > 0 ? { $inc: { visoPoints: awardedPoints } } : {}),
+      },
+      { returnDocument: 'after' },
+    );
+
+    if (awardedPoints > 0) {
+      await this.pointTransactions.insertOne({
+        guildId,
+        userId,
+        amount: awardedPoints,
+        reason: 'voice_activity',
+        createdAt: timestamp,
+      });
+    }
+
+    return {
+      voiceMinutes: updated?.voiceMinutes ?? currentVoiceMinutes + minutes,
+      voiceProgressMinutes: updated?.voiceProgressMinutes ?? nextProgress,
+      awardedPoints,
+      totalVisoPoints: updated?.visoPoints ?? current.visoPoints + awardedPoints,
+    };
   }
 
   async getRecentRepLogs(guildId: string, userId: string, limit: number): Promise<RepLogEntry[]> {
@@ -215,9 +301,11 @@ export class MongoRepository implements BotRepository {
         ? { repCount: -1, visoPoints: -1 }
         : category === 'visopuan'
           ? { visoPoints: -1, repCount: -1 }
-          : { streakCount: -1, bestStreak: -1 };
+          : category === 'ses'
+            ? { voiceMinutes: -1, visoPoints: -1 }
+            : { streakCount: -1, bestStreak: -1 };
 
-    return this.users
+    const docs = await this.users
       .find(
         { guildId },
         {
@@ -228,12 +316,22 @@ export class MongoRepository implements BotRepository {
             visoPoints: 1,
             streakCount: 1,
             bestStreak: 1,
+            voiceMinutes: 1,
           },
         },
       )
       .sort(sort)
       .limit(limit)
       .toArray();
+
+    return docs.map((doc) => ({
+      userId: doc.userId,
+      repCount: doc.repCount ?? 0,
+      visoPoints: doc.visoPoints ?? 0,
+      streakCount: doc.streakCount ?? 0,
+      bestStreak: doc.bestStreak ?? 0,
+      voiceMinutes: doc.voiceMinutes ?? 0,
+    }));
   }
 
   async giveRepAtomic(params: {

@@ -4,7 +4,7 @@ import { ECONOMY_CONFIG, REP_TAGS, type RepTagKey } from '../../config/economy.j
 import type { SlashCommand } from '../../types/command.js';
 import { dispatchRepLog } from '../../utils/repLog.js';
 import { formatDurationTr } from '../../utils/time.js';
-import { buildInfoCard, buildRepCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import { buildInfoCard, buildRepCardPayload, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export const repCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -94,22 +94,32 @@ export const repCommand: SlashCommand = {
       return;
     }
 
-    const card = buildRepCard({
+    await interaction.deferReply();
+
+    const [recipientProfile, settings] = await Promise.all([
+      client.engagement.getProfile(interaction.guildId, target.id),
+      client.engagement.getGuildSettings(interaction.guildId),
+    ]);
+
+    const payload = buildRepCardPayload({
       fromUserId: interaction.user.id,
       toUserId: target.id,
-      toAvatarUrl: target.displayAvatarURL(),
+      toDisplayName: target.displayName,
+      toAvatarUrl: target.displayAvatarURL({ size: 512 }),
       awardedPoints: result.awardedPoints,
       recipientRepCount: result.recipientRepCount,
       recipientVisoPoints: result.recipientVisoPoints,
       reason: result.reason,
       tag: result.tag,
-      sourceLabel: 'Slash komutu (/rep) • Sohbette +1 veya +rep yazarak da verebilirsin',
+      repCardMessage: recipientProfile.repCardMessage,
+      repCardImageUrl: recipientProfile.repCardImageUrl,
+      repCardImageData: recipientProfile.repCardImageData,
+      sourceLabel: 'Slash komutu (/rep) • Kendi kartını /rep-kart ile özelleştirebilirsin',
       includeProfileButton: true,
     });
 
-    await interaction.reply(v2Payload(card));
+    await interaction.editReply(payload);
 
-    const settings = await client.engagement.getGuildSettings(interaction.guildId);
     await dispatchRepLog({
       client,
       logChannelId: settings.repLogChannelId,
@@ -120,6 +130,9 @@ export const repCommand: SlashCommand = {
       recipientVisoPoints: result.recipientVisoPoints,
       reason: result.reason,
       tag: result.tag,
+      repCardMessage: recipientProfile.repCardMessage,
+      repCardImageUrl: recipientProfile.repCardImageUrl,
+      repCardImageData: recipientProfile.repCardImageData,
       sourceChannelId: interaction.channelId,
       sourceLabel: 'Kaynak: /rep komutu',
     });

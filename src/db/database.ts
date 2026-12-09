@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS users (
   best_streak INTEGER NOT NULL DEFAULT 0,
   last_daily_day TEXT,
   last_rep_given_at INTEGER,
+  voice_minutes INTEGER NOT NULL DEFAULT 0,
+  voice_progress_minutes INTEGER NOT NULL DEFAULT 0,
+  rep_card_message TEXT,
+  rep_card_image_url TEXT,
+  rep_card_image_data TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (guild_id, user_id)
@@ -55,6 +60,14 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   rep_reaction_emoji TEXT NOT NULL DEFAULT '⭐',
   rep_log_channel_id TEXT,
   happy_hour_enabled INTEGER NOT NULL DEFAULT 1,
+  voice_activity_enabled INTEGER NOT NULL DEFAULT 1,
+  voice_interval_minutes INTEGER NOT NULL DEFAULT 15,
+  voice_reward_points INTEGER NOT NULL DEFAULT 2,
+  voice_min_members INTEGER NOT NULL DEFAULT 2,
+  voice_happy_hour_enabled INTEGER NOT NULL DEFAULT 1,
+  voice_happy_hour_trigger_users INTEGER NOT NULL DEFAULT 4,
+  voice_happy_hour_reward_points INTEGER NOT NULL DEFAULT 5,
+  voice_announce_channel_id TEXT,
   room_category_id TEXT,
   room_min_rep INTEGER NOT NULL DEFAULT 10,
   room_price_1d INTEGER NOT NULL DEFAULT 10,
@@ -156,7 +169,30 @@ export function createDatabase(dbPath: string): DatabaseSync {
 
   // Safe migrations for existing databases
   ensureColumn(db, 'rep_logs', 'tag', 'TEXT');
+  ensureColumn(db, 'users', 'voice_minutes', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'users', 'voice_progress_minutes', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'users', 'rep_card_message', 'TEXT');
+  ensureColumn(db, 'users', 'rep_card_image_url', 'TEXT');
+  ensureColumn(db, 'users', 'rep_card_image_data', 'TEXT');
   ensureColumn(db, 'guild_settings', 'happy_hour_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'voice_activity_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'voice_interval_minutes', 'INTEGER NOT NULL DEFAULT 15');
+  ensureColumn(db, 'guild_settings', 'voice_reward_points', 'INTEGER NOT NULL DEFAULT 2');
+  ensureColumn(db, 'guild_settings', 'voice_min_members', 'INTEGER NOT NULL DEFAULT 2');
+  ensureColumn(db, 'guild_settings', 'voice_happy_hour_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(
+    db,
+    'guild_settings',
+    'voice_happy_hour_trigger_users',
+    'INTEGER NOT NULL DEFAULT 4',
+  );
+  ensureColumn(
+    db,
+    'guild_settings',
+    'voice_happy_hour_reward_points',
+    'INTEGER NOT NULL DEFAULT 5',
+  );
+  ensureColumn(db, 'guild_settings', 'voice_announce_channel_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'room_category_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'room_min_rep', 'INTEGER NOT NULL DEFAULT 10');
   ensureColumn(db, 'guild_settings', 'room_price_1d', 'INTEGER NOT NULL DEFAULT 10');

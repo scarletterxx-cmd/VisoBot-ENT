@@ -1,8 +1,11 @@
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   MessageFlags,
   SectionBuilder,
   SeparatorBuilder,
@@ -19,7 +22,7 @@ import type {
   RepLogEntry,
   UserProfile,
 } from '../services/engagementService.js';
-import { formatDurationTr } from './time.js';
+import { formatDurationTr, formatMinutesTr } from './time.js';
 
 export const UI_COLORS = {
   brand: 0x5865f2,
@@ -72,29 +75,93 @@ export function buildProgressBar(current: number, total: number, length = 7): st
   return `${'🟩'.repeat(filled)}${'⬛'.repeat(Math.max(0, length - filled))}`;
 }
 
-export function buildRepCard(params: {
+export interface BuildRepCardParams {
   fromUserId: string;
   toUserId: string;
+  toDisplayName?: string;
   toAvatarUrl?: string;
   awardedPoints: number;
   recipientRepCount: number;
   recipientVisoPoints: number;
   reason: string | null;
   tag?: RepTagKey | null;
+  repCardMessage?: string | null;
+  repCardImageUrl?: string | null;
+  repCardImageData?: string | null;
   sourceLabel?: string;
   includeProfileButton?: boolean;
-}): ContainerBuilder {
+  isPreview?: boolean;
+}
+
+const DATA_URI_PATTERN = /^data:image\/(png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=]+)$/i;
+
+function resolveRepCardMedia(params: BuildRepCardParams): {
+  galleryUrl: string | null;
+  attachment: AttachmentBuilder | null;
+  hasCustomImage: boolean;
+} {
+  if (params.repCardImageData) {
+    const match = DATA_URI_PATTERN.exec(params.repCardImageData);
+    if (match?.[1] && match[2]) {
+      const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+      const fileName = `rep-card.${ext}`;
+      const attachment = new AttachmentBuilder(Buffer.from(match[2], 'base64'), {
+        name: fileName,
+      });
+      return {
+        galleryUrl: `attachment://${fileName}`,
+        attachment,
+        hasCustomImage: true,
+      };
+    }
+  }
+
+  if (params.repCardImageUrl) {
+    return {
+      galleryUrl: params.repCardImageUrl,
+      attachment: null,
+      hasCustomImage: true,
+    };
+  }
+
+  if (params.toAvatarUrl) {
+    return {
+      galleryUrl: params.toAvatarUrl,
+      attachment: null,
+      hasCustomImage: false,
+    };
+  }
+
+  return { galleryUrl: null, attachment: null, hasCustomImage: false };
+}
+
+export function buildRepCard(
+  params: BuildRepCardParams & { resolvedGalleryUrl?: string | null; hasCustomImage?: boolean },
+): ContainerBuilder {
   const rank = getRepRank(params.recipientRepCount);
   const tagMeta = params.tag ? REP_TAGS[params.tag] : null;
+  const galleryUrl =
+    params.resolvedGalleryUrl !== undefined
+      ? params.resolvedGalleryUrl
+      : (params.repCardImageUrl ?? params.toAvatarUrl ?? null);
+  const hasCustomImage =
+    params.hasCustomImage !== undefined
+      ? params.hasCustomImage
+      : Boolean(params.repCardImageUrl || params.repCardImageData);
 
-  const headerLines = [
-    `## ⭐ Rep Kazandırıldı!`,
-    `<@${params.toUserId}>, <@${params.fromUserId}> tarafından takdir edildi!`,
-  ];
+  const headerLines = params.isPreview
+    ? [
+        `## 🎨 Rep Kartı Önizlemesi`,
+        `<@${params.toUserId}> üyesinin rep aldığında görünecek özel kartı:`,
+      ]
+    : [
+        `## ⭐ Rep Kazandırıldı!`,
+        `<@${params.toUserId}>, <@${params.fromUserId}> tarafından takdir edildi!`,
+      ];
 
   const container = new ContainerBuilder().setAccentColor(UI_COLORS.gold);
 
-  if (params.toAvatarUrl) {
+  if (params.toAvatarUrl && hasCustomImage) {
     container.addSectionComponents(
       new SectionBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')))
@@ -106,11 +173,16 @@ export function buildRepCard(params: {
 
   container.addSeparatorComponents(separator());
 
-  const statsLines = [
-    `> **Kazanılan:** \`+1 Rep\`  •  \`+${params.awardedPoints} ${ECONOMY_CONFIG.currencyName}\``,
-    `> **Rütbe:** ${rank.emoji} **${rank.title}**`,
-    `> **Yeni Bakiye:** ⭐ \`${params.recipientRepCount} Rep\`  •  💎 \`${params.recipientVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
-  ];
+  const statsLines = params.isPreview
+    ? [
+        `> **Rütbe:** ${rank.emoji} **${rank.title}**`,
+        `> **Mevcut Bakiye:** ⭐ \`${params.recipientRepCount} Rep\`  •  💎 \`${params.recipientVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+      ]
+    : [
+        `> **Kazanılan:** \`+1 Rep\`  •  \`+${params.awardedPoints} ${ECONOMY_CONFIG.currencyName}\``,
+        `> **Rütbe:** ${rank.emoji} **${rank.title}**`,
+        `> **Yeni Bakiye:** ⭐ \`${params.recipientRepCount} Rep\`  •  💎 \`${params.recipientVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+      ];
 
   if (tagMeta) {
     statsLines.push(`> **Kategori:** ${tagMeta.emoji} ${tagMeta.label}`);
@@ -120,6 +192,22 @@ export function buildRepCard(params: {
   }
 
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(statsLines.join('\n')));
+  container.addSeparatorComponents(separator());
+
+  const cardOwnerLabel = params.toDisplayName ? `${params.toDisplayName} • ` : '';
+  const customMessageText = params.repCardMessage
+    ? `> 💬 *"${params.repCardMessage}"*`
+    : `-# Henüz özel mesaj eklenmemiş — \`/rep-kart ayarla\` ile fotoğraf ve mesaj ekleyebilirsin.`;
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(`**🎴 ${cardOwnerLabel}Rep Kartı**\n${customMessageText}`),
+  );
+
+  if (galleryUrl) {
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(galleryUrl)),
+    );
+  }
 
   if (params.includeProfileButton) {
     container.addActionRowComponents(
@@ -140,6 +228,20 @@ export function buildRepCard(params: {
   }
 
   return container;
+}
+
+export function buildRepCardPayload(params: BuildRepCardParams, ephemeral = false) {
+  const media = resolveRepCardMedia(params);
+  const card = buildRepCard({
+    ...params,
+    resolvedGalleryUrl: media.galleryUrl,
+    hasCustomImage: media.hasCustomImage,
+  });
+
+  return {
+    ...v2Payload(card, ephemeral),
+    ...(media.attachment ? { files: [media.attachment] } : {}),
+  };
 }
 
 export function buildDailyCard(params: {
@@ -240,6 +342,7 @@ export function buildProfileCard(params: {
     `**Rütbe:** ${rank.title}`,
     `⭐ **Rep:** \`${params.profile.repCount}\`   •   💎 **${ECONOMY_CONFIG.currencyName}:** \`${params.profile.visoPoints}\``,
     `🔥 **Seri:** \`${params.profile.streakCount} gün\` (En iyi: \`${params.profile.bestStreak}\`) ${buildProgressBar(cycleDay, interval, interval)}`,
+    `🎙️ **Ses Süresi:** \`${formatMinutesTr(params.profile.voiceMinutes)}\``,
   ];
 
   if (tagSummary) {
@@ -316,6 +419,12 @@ function formatTransactionReason(reason: string): string {
   if (reason === 'happy_hour') {
     return 'Happy Hour Etkinliği';
   }
+  if (reason === 'voice_activity') {
+    return 'Ses Kanalı Aktifliği';
+  }
+  if (reason === 'voice_happy_hour') {
+    return 'Ses Happy Hour Etkinliği';
+  }
   if (reason === 'number_guess') {
     return 'Sayı Tahmini Etkinliği';
   }
@@ -351,6 +460,11 @@ const LEADERBOARD_META: Record<
     color: UI_COLORS.amber,
     formatValue: (e) => `\`${e.streakCount} gün\` (En iyi: ${e.bestStreak})`,
   },
+  ses: {
+    title: '🎙️ Ses Aktifliği Sıralaması',
+    color: UI_COLORS.purple,
+    formatValue: (e) => `\`${formatMinutesTr(e.voiceMinutes)}\``,
+  },
 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -368,7 +482,7 @@ export function buildLeaderboardCard(
             return `${medal} <@${entry.userId}> — ${meta.formatValue(entry)}`;
           })
           .join('\n')
-      : 'Henüz sıralamaya girecek veri yok. Sohbete katılıp `/gunluk` veya `/rep` ile başla!';
+      : 'Henüz sıralamaya girecek veri yok. Sohbete veya ses kanallarına katılıp `/gunluk` veya `/rep` ile başla!';
 
   return new ContainerBuilder()
     .setAccentColor(meta.color)
@@ -393,6 +507,11 @@ export function buildLeaderboardCard(
           .setLabel('Günlük Seri')
           .setEmoji('🔥')
           .setStyle(category === 'seri' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('siralama:ses')
+          .setLabel('Ses Süresi')
+          .setEmoji('🎙️')
+          .setStyle(category === 'ses' ? ButtonStyle.Primary : ButtonStyle.Secondary),
       ),
     );
 }

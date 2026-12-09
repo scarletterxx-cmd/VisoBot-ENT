@@ -11,6 +11,7 @@ import { HappyHourService } from './services/happyHourService.js';
 import { NumberGuessService } from './services/numberGuessService.js';
 import { PrivateRoomService } from './services/privateRoomService.js';
 import { ShopService } from './services/shopService.js';
+import { VoiceActivityService } from './services/voiceActivityService.js';
 import { logger } from './utils/logger.js';
 
 let activeClient: VisoClient | null = null;
@@ -28,6 +29,7 @@ async function shutdown(signal: string): Promise<void> {
     activeClient.rooms.dispose();
     activeClient.numberGuess.dispose();
     activeClient.shop.dispose();
+    activeClient.voiceActivity.dispose();
     await activeClient.destroy();
   }
 
@@ -67,6 +69,7 @@ async function bootstrap(): Promise<void> {
   const rooms = new PrivateRoomService(repository, engagement);
   const numberGuess = new NumberGuessService(engagement);
   const shop = new ShopService(repository, engagement);
+  const voiceActivity = new VoiceActivityService(engagement);
 
   const client = new VisoClient(
     {
@@ -82,6 +85,7 @@ async function bootstrap(): Promise<void> {
     rooms,
     numberGuess,
     shop,
+    voiceActivity,
   );
   activeClient = client;
 

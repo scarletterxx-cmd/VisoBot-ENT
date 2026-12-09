@@ -42,6 +42,10 @@ export const ECONOMY_CONFIG = {
     recipientVisoPoints: 3,
     /** Max length for optional rep reason. */
     maxReasonLength: 160,
+    /** Max length for user's custom rep card message. */
+    maxCardMessageLength: 200,
+    /** Max size (bytes) for uploaded custom rep card photo stored in DB. */
+    maxCardImageBytes: 1_500_000,
     /** Default reaction emoji on reply-triggered rep. */
     defaultReactionEmoji: '⭐',
   },
@@ -68,6 +72,26 @@ export const ECONOMY_CONFIG = {
     rewardPoints: 5,
     /** Cooldown after a Happy Hour ends before another can trigger in the same channel. */
     cooldownMs: 10 * 60 * 1000,
+  },
+  voice: {
+    /** Interval for scanning active voice channels (1 minute). */
+    tickIntervalMs: 60 * 1000,
+    /** Active minutes required to earn voice activity VisoPuan. */
+    intervalMinutes: 15,
+    /** VisoPuan earned per intervalMinutes of active voice time. */
+    rewardPoints: 2,
+    /** Minimum non-bot, non-deafened members required in the voice channel. */
+    minMembers: 2,
+    /** Whether Voice Happy Hour is enabled by default. */
+    happyHourEnabled: true,
+    /** Active non-deafened members in a voice channel needed to start Voice Happy Hour. */
+    happyHourTriggerUsers: 4,
+    /** Duration of an active Voice Happy Hour window (2 minutes). */
+    happyHourDurationMs: 2 * 60 * 1000,
+    /** VisoPuan awarded once per participant during Voice Happy Hour. */
+    happyHourRewardPoints: 5,
+    /** Cooldown before Voice Happy Hour can re-trigger in the same voice channel (15 minutes). */
+    happyHourCooldownMs: 15 * 60 * 1000,
   },
   privateRooms: {
     /** Minimum Rep required to rent/open a private voice room (not consumed). */

@@ -11,7 +11,7 @@ import {
   buildHappyHourEndCard,
   buildHappyHourStartCard,
   buildInfoCard,
-  buildRepCard,
+  buildRepCardPayload,
   UI_COLORS,
   v2Payload,
 } from '../utils/ui.js';
@@ -154,21 +154,30 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
 
     await message.react(settings.repReactionEmoji).catch(() => {});
 
-    const repCard = buildRepCard({
+    const recipientProfile = await client.engagement.getProfile(
+      message.guildId,
+      targetMessage.author.id,
+    );
+
+    const repPayload = buildRepCardPayload({
       fromUserId: message.author.id,
       toUserId: targetMessage.author.id,
-      toAvatarUrl: targetMessage.author.displayAvatarURL(),
+      toDisplayName: targetMessage.author.displayName,
+      toAvatarUrl: targetMessage.author.displayAvatarURL({ size: 512 }),
       awardedPoints: result.awardedPoints,
       recipientRepCount: result.recipientRepCount,
       recipientVisoPoints: result.recipientVisoPoints,
       reason: parsed.explicit ? result.reason : null,
       tag: result.tag,
-      sourceLabel: 'Yanıtla Rep • İpucu: /rep ile kategori seçerek de verebilirsin',
+      repCardMessage: recipientProfile.repCardMessage,
+      repCardImageUrl: recipientProfile.repCardImageUrl,
+      repCardImageData: recipientProfile.repCardImageData,
+      sourceLabel: 'Yanıtla Rep • Kendi kartını /rep-kart ile özelleştirebilirsin',
       includeProfileButton: true,
     });
 
     await message.reply({
-      ...v2Payload(repCard),
+      ...repPayload,
       allowedMentions: { repliedUser: false, users: [targetMessage.author.id] },
     });
 
@@ -182,6 +191,9 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       recipientVisoPoints: result.recipientVisoPoints,
       reason: result.reason,
       tag: result.tag,
+      repCardMessage: recipientProfile.repCardMessage,
+      repCardImageUrl: recipientProfile.repCardImageUrl,
+      repCardImageData: recipientProfile.repCardImageData,
       sourceChannelId: message.channelId,
       sourceLabel: 'Kaynak: Mesaj Yanıtı',
     });

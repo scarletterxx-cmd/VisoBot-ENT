@@ -1,7 +1,7 @@
 import type { RepTagKey } from '../config/economy.js';
 
 export type RepSource = 'command' | 'reply';
-export type LeaderboardCategory = 'rep' | 'visopuan' | 'seri';
+export type LeaderboardCategory = 'rep' | 'visopuan' | 'seri' | 'ses';
 export type ShopCategory = 'color' | 'special_role' | 'chat_perm';
 export type ChatPermKey = 'attach_files' | 'external_stickers';
 
@@ -14,6 +14,14 @@ export interface GuildSettings {
   repReactionEmoji: string;
   repLogChannelId: string | null;
   happyHourEnabled: boolean;
+  voiceActivityEnabled: boolean;
+  voiceIntervalMinutes: number;
+  voiceRewardPoints: number;
+  voiceMinMembers: number;
+  voiceHappyHourEnabled: boolean;
+  voiceHappyHourTriggerUsers: number;
+  voiceHappyHourRewardPoints: number;
+  voiceAnnounceChannelId: string | null;
   roomCategoryId: string | null;
   roomMinRep: number;
   roomPrice1d: number;
@@ -42,6 +50,18 @@ export interface UserProfile {
   bestStreak: number;
   lastDailyDay: string | null;
   lastRepGivenAt: number | null;
+  voiceMinutes: number;
+  voiceProgressMinutes: number;
+  repCardMessage: string | null;
+  repCardImageUrl: string | null;
+  repCardImageData: string | null;
+}
+
+export interface RecordVoiceActivityResult {
+  voiceMinutes: number;
+  voiceProgressMinutes: number;
+  awardedPoints: number;
+  totalVisoPoints: number;
 }
 
 export interface RepLogEntry {
@@ -119,6 +139,7 @@ export interface LeaderboardEntry {
   visoPoints: number;
   streakCount: number;
   bestStreak: number;
+  voiceMinutes: number;
 }
 
 export interface PrivateRoom {

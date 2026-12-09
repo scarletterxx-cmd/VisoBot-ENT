@@ -28,6 +28,11 @@ interface UserRow {
   best_streak: number;
   last_daily_day: string | null;
   last_rep_given_at: number | null;
+  voice_minutes: number;
+  voice_progress_minutes: number;
+  rep_card_message: string | null;
+  rep_card_image_url: string | null;
+  rep_card_image_data: string | null;
 }
 
 interface GuildSettingsRow {
@@ -39,6 +44,14 @@ interface GuildSettingsRow {
   rep_reaction_emoji: string;
   rep_log_channel_id: string | null;
   happy_hour_enabled: number;
+  voice_activity_enabled: number;
+  voice_interval_minutes: number;
+  voice_reward_points: number;
+  voice_min_members: number;
+  voice_happy_hour_enabled: number;
+  voice_happy_hour_trigger_users: number;
+  voice_happy_hour_reward_points: number;
+  voice_announce_channel_id: string | null;
   room_category_id: string | null;
   room_min_rep: number;
   room_price_1d: number;
@@ -142,7 +155,8 @@ export class SqliteRepository implements BotRepository {
 
     return this.db
       .prepare(
-        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at
+        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at,
+                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data
          FROM users
          WHERE guild_id = ? AND user_id = ?`,
       )
@@ -159,6 +173,11 @@ export class SqliteRepository implements BotRepository {
       bestStreak: row.best_streak,
       lastDailyDay: row.last_daily_day,
       lastRepGivenAt: row.last_rep_given_at,
+      voiceMinutes: row.voice_minutes,
+      voiceProgressMinutes: row.voice_progress_minutes,
+      repCardMessage: row.rep_card_message,
+      repCardImageUrl: row.rep_card_image_url,
+      repCardImageData: row.rep_card_image_data,
     };
   }
 
@@ -172,6 +191,14 @@ export class SqliteRepository implements BotRepository {
       repReactionEmoji: row.rep_reaction_emoji,
       repLogChannelId: row.rep_log_channel_id,
       happyHourEnabled: row.happy_hour_enabled === 1,
+      voiceActivityEnabled: row.voice_activity_enabled === 1,
+      voiceIntervalMinutes: row.voice_interval_minutes,
+      voiceRewardPoints: row.voice_reward_points,
+      voiceMinMembers: row.voice_min_members,
+      voiceHappyHourEnabled: row.voice_happy_hour_enabled === 1,
+      voiceHappyHourTriggerUsers: row.voice_happy_hour_trigger_users,
+      voiceHappyHourRewardPoints: row.voice_happy_hour_reward_points,
+      voiceAnnounceChannelId: row.voice_announce_channel_id,
       roomCategoryId: row.room_category_id,
       roomMinRep: row.room_min_rep,
       roomPrice1d: row.room_price_1d,
@@ -263,12 +290,14 @@ export class SqliteRepository implements BotRepository {
         `INSERT INTO guild_settings (
            guild_id, rep_giver_cooldown_ms, rep_target_cooldown_ms, rep_reward_points,
            reply_rep_enabled, rep_reaction_emoji, rep_log_channel_id, happy_hour_enabled,
+           voice_activity_enabled, voice_interval_minutes, voice_reward_points, voice_min_members,
+           voice_happy_hour_enabled, voice_happy_hour_trigger_users, voice_happy_hour_reward_points, voice_announce_channel_id,
            room_category_id, room_min_rep, room_price_1d, room_price_7d, room_price_30d,
            room_info_channel_id, room_info_message_id,
            event_channel_id, event_role_id, guess_enabled, guess_min, guess_max, guess_reward_points, guess_interval_ms,
            main_chat_channel_id, shop_channel_id, shop_message_id, updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id) DO UPDATE SET
            rep_giver_cooldown_ms = excluded.rep_giver_cooldown_ms,
            rep_target_cooldown_ms = excluded.rep_target_cooldown_ms,
@@ -277,6 +306,14 @@ export class SqliteRepository implements BotRepository {
            rep_reaction_emoji = excluded.rep_reaction_emoji,
            rep_log_channel_id = excluded.rep_log_channel_id,
            happy_hour_enabled = excluded.happy_hour_enabled,
+           voice_activity_enabled = excluded.voice_activity_enabled,
+           voice_interval_minutes = excluded.voice_interval_minutes,
+           voice_reward_points = excluded.voice_reward_points,
+           voice_min_members = excluded.voice_min_members,
+           voice_happy_hour_enabled = excluded.voice_happy_hour_enabled,
+           voice_happy_hour_trigger_users = excluded.voice_happy_hour_trigger_users,
+           voice_happy_hour_reward_points = excluded.voice_happy_hour_reward_points,
+           voice_announce_channel_id = excluded.voice_announce_channel_id,
            room_category_id = excluded.room_category_id,
            room_min_rep = excluded.room_min_rep,
            room_price_1d = excluded.room_price_1d,
@@ -305,6 +342,14 @@ export class SqliteRepository implements BotRepository {
         settings.repReactionEmoji,
         settings.repLogChannelId,
         settings.happyHourEnabled ? 1 : 0,
+        settings.voiceActivityEnabled ? 1 : 0,
+        settings.voiceIntervalMinutes,
+        settings.voiceRewardPoints,
+        settings.voiceMinMembers,
+        settings.voiceHappyHourEnabled ? 1 : 0,
+        settings.voiceHappyHourTriggerUsers,
+        settings.voiceHappyHourRewardPoints,
+        settings.voiceAnnounceChannelId,
         settings.roomCategoryId,
         settings.roomMinRep,
         settings.roomPrice1d,
@@ -330,11 +375,92 @@ export class SqliteRepository implements BotRepository {
   getUser(guildId: string, userId: string): Promise<UserProfile | null> {
     const row = this.db
       .prepare(
-        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at
+        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at,
+                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data
          FROM users WHERE guild_id = ? AND user_id = ?`,
       )
       .get(guildId, userId) as unknown as UserRow | undefined;
     return Promise.resolve(row ? this.mapUser(row) : null);
+  }
+
+  updateRepCard(
+    guildId: string,
+    userId: string,
+    patch: {
+      repCardMessage?: string | null;
+      repCardImageUrl?: string | null;
+      repCardImageData?: string | null;
+    },
+    timestamp: number,
+  ): Promise<UserProfile> {
+    const updated = this.runInTransaction(() => {
+      const current = this.ensureUserSync(guildId, userId, timestamp);
+      const nextMessage =
+        patch.repCardMessage === undefined ? current.rep_card_message : patch.repCardMessage;
+      const nextImageUrl =
+        patch.repCardImageUrl === undefined ? current.rep_card_image_url : patch.repCardImageUrl;
+      const nextImageData =
+        patch.repCardImageData === undefined ? current.rep_card_image_data : patch.repCardImageData;
+
+      this.db
+        .prepare(
+          `UPDATE users
+           SET rep_card_message = ?, rep_card_image_url = ?, rep_card_image_data = ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(nextMessage, nextImageUrl, nextImageData, timestamp, guildId, userId);
+
+      return this.mapUser(this.ensureUserSync(guildId, userId, timestamp));
+    });
+
+    return Promise.resolve(updated);
+  }
+
+  recordVoiceMinutes(params: {
+    guildId: string;
+    userId: string;
+    minutes: number;
+    intervalMinutes: number;
+    rewardPoints: number;
+    timestamp: number;
+  }) {
+    const { guildId, userId, minutes, intervalMinutes, rewardPoints, timestamp } = params;
+    const result = this.runInTransaction(() => {
+      const current = this.ensureUserSync(guildId, userId, timestamp);
+      const safeInterval = Math.max(1, intervalMinutes);
+      const totalVoiceMinutes = current.voice_minutes + minutes;
+      const accumulated = current.voice_progress_minutes + minutes;
+      const cycles = Math.floor(accumulated / safeInterval);
+      const nextProgress = accumulated % safeInterval;
+      const awardedPoints = cycles * Math.max(0, rewardPoints);
+
+      this.db
+        .prepare(
+          `UPDATE users
+           SET voice_minutes = ?, voice_progress_minutes = ?, viso_points = viso_points + ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(totalVoiceMinutes, nextProgress, awardedPoints, timestamp, guildId, userId);
+
+      if (awardedPoints > 0) {
+        this.db
+          .prepare(
+            `INSERT INTO point_transactions (guild_id, user_id, amount, reason, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(guildId, userId, awardedPoints, 'voice_activity', timestamp);
+      }
+
+      const updated = this.ensureUserSync(guildId, userId, timestamp);
+      return {
+        voiceMinutes: updated.voice_minutes,
+        voiceProgressMinutes: updated.voice_progress_minutes,
+        awardedPoints,
+        totalVisoPoints: updated.viso_points,
+      };
+    });
+
+    return Promise.resolve(result);
   }
 
   getRecentRepLogs(guildId: string, userId: string, limit: number): Promise<RepLogEntry[]> {
@@ -420,11 +546,13 @@ export class SqliteRepository implements BotRepository {
         ? 'rep_count DESC, viso_points DESC'
         : category === 'visopuan'
           ? 'viso_points DESC, rep_count DESC'
-          : 'streak_count DESC, best_streak DESC';
+          : category === 'ses'
+            ? 'voice_minutes DESC, viso_points DESC'
+            : 'streak_count DESC, best_streak DESC';
 
     const rows = this.db
       .prepare(
-        `SELECT user_id, rep_count, viso_points, streak_count, best_streak
+        `SELECT user_id, rep_count, viso_points, streak_count, best_streak, voice_minutes
          FROM users WHERE guild_id = ?
          ORDER BY ${orderClause} LIMIT ?`,
       )
@@ -434,6 +562,7 @@ export class SqliteRepository implements BotRepository {
       viso_points: number;
       streak_count: number;
       best_streak: number;
+      voice_minutes: number;
     }>;
 
     return Promise.resolve(
@@ -443,6 +572,7 @@ export class SqliteRepository implements BotRepository {
         visoPoints: r.viso_points,
         streakCount: r.streak_count,
         bestStreak: r.best_streak,
+        voiceMinutes: r.voice_minutes,
       })),
     );
   }

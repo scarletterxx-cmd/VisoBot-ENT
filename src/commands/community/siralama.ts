@@ -8,7 +8,7 @@ import { buildInfoCard, buildLeaderboardCard, UI_COLORS, v2Payload } from '../..
 export const siralamaCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('siralama')
-    .setDescription('Sunucudaki Rep, VisoPuan veya Günlük Seri liderlik tablosunu gösterir')
+    .setDescription('Sunucudaki Rep, VisoPuan, Günlük Seri veya Ses Süresi tablosunu gösterir')
     .addStringOption((option) =>
       option
         .setName('kategori')
@@ -18,6 +18,7 @@ export const siralamaCommand: SlashCommand = {
           { name: '⭐ Rep', value: 'rep' },
           { name: `💎 ${ECONOMY_CONFIG.currencyName}`, value: 'visopuan' },
           { name: '🔥 Günlük Seri', value: 'seri' },
+          { name: '🎙️ Ses Süresi', value: 'ses' },
         ),
     ),
   cooldown: 5,

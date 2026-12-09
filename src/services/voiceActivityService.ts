@@ -1,0 +1,383 @@
+import type { Client, Guild, GuildMember, VoiceBasedChannel, VoiceState } from 'discord.js';
+import { ECONOMY_CONFIG } from '../config/economy.js';
+import { logger } from '../utils/logger.js';
+import { v2Payload } from '../utils/ui.js';
+import {
+  buildVoiceHappyHourEndCard,
+  buildVoiceHappyHourStartCard,
+  type LiveVoiceChannelSummary,
+} from '../utils/voiceUi.js';
+import type { EngagementService, GuildSettings } from './engagementService.js';
+
+interface ActiveVoiceHappyHour {
+  endsAtMs: number;
+  rewardPoints: number;
+  rewardedUsers: Set<string>;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface VoiceChannelSessionState {
+  active: ActiveVoiceHappyHour | null;
+  cooldownUntilMs: number;
+}
+
+export function isEligibleVoiceState(params: {
+  isBot: boolean;
+  channelId: string | null;
+  afkChannelId: string | null;
+  selfDeaf: boolean | null;
+  serverDeaf: boolean | null;
+}): boolean {
+  if (params.isBot || !params.channelId) return false;
+  if (params.afkChannelId && params.channelId === params.afkChannelId) return false;
+  if (params.selfDeaf || params.serverDeaf) return false;
+  return true;
+}
+
+export type VoiceHappyHourEvaluation =
+  | { type: 'none' }
+  | {
+      type: 'started';
+      endsAtMs: number;
+      activeCount: number;
+      rewardPoints: number;
+      winnerIds: string[];
+    }
+  | { type: 'rewarded_new'; newlyRewardedIds: string[]; rewardPoints: number };
+
+export class VoiceActivityService {
+  private readonly engagement: EngagementService;
+  private readonly now: () => number;
+  private readonly channels = new Map<string, VoiceChannelSessionState>();
+  private tickInterval: ReturnType<typeof setInterval> | null = null;
+  private client: Client | null = null;
+  private tickInFlight = false;
+
+  constructor(engagement: EngagementService, options?: { now?: () => number }) {
+    this.engagement = engagement;
+    this.now = options?.now ?? (() => Date.now());
+  }
+
+  start(client: Client): void {
+    this.client = client;
+    if (this.tickInterval) return;
+
+    this.tickInterval = setInterval(() => {
+      void this.runTick();
+    }, ECONOMY_CONFIG.voice.tickIntervalMs);
+    this.tickInterval.unref();
+  }
+
+  private getChannelState(key: string): VoiceChannelSessionState {
+    let state = this.channels.get(key);
+    if (!state) {
+      state = { active: null, cooldownUntilMs: 0 };
+      this.channels.set(key, state);
+    }
+    return state;
+  }
+
+  getEligibleMembers(channel: VoiceBasedChannel, guild: Guild): GuildMember[] {
+    if (guild.afkChannelId && channel.id === guild.afkChannelId) {
+      return [];
+    }
+
+    const eligible: GuildMember[] = [];
+    for (const member of channel.members.values()) {
+      const vs = member.voice;
+      if (
+        isEligibleVoiceState({
+          isBot: member.user.bot,
+          channelId: vs.channelId,
+          afkChannelId: guild.afkChannelId,
+          selfDeaf: vs.selfDeaf,
+          serverDeaf: vs.serverDeaf,
+        })
+      ) {
+        eligible.push(member);
+      }
+    }
+    return eligible;
+  }
+
+  describeMemberVoiceStatus(member: GuildMember, guild: Guild, settings: GuildSettings): string {
+    const vs = member.voice;
+    if (!vs.channelId || !vs.channel) {
+      return 'Şu an bir ses kanalında değilsin.';
+    }
+    if (guild.afkChannelId && vs.channelId === guild.afkChannelId) {
+      return `<#${vs.channelId}> AFK kanalı olduğu için süre işlemiyor.`;
+    }
+    if (vs.selfDeaf || vs.serverDeaf) {
+      return `<#${vs.channelId}> kanalındasın ama **kulaklık kapalı (deaf)** olduğu için süre işlemiyor.`;
+    }
+
+    const eligible = this.getEligibleMembers(vs.channel, guild);
+    if (eligible.length < settings.voiceMinMembers) {
+      return `<#${vs.channelId}> kanalındasın ancak ödül için en az **${settings.voiceMinMembers} aktif üye** gerekiyor (şu an \`${eligible.length}\`).`;
+    }
+
+    const hhState = this.channels.get(`${guild.id}:${vs.channelId}`)?.active;
+    const hhSuffix =
+      hhState && this.now() < hhState.endsAtMs ? ' • 🎉 **Ses Happy Hour Aktif!**' : '';
+    return `<#${vs.channelId}> kanalında aktifsin (\`${eligible.length}\` aktif üye)${hhSuffix}.`;
+  }
+
+  getLiveVoiceChannels(guild: Guild): LiveVoiceChannelSummary[] {
+    const nowMs = this.now();
+    const summaries: LiveVoiceChannelSummary[] = [];
+
+    for (const channel of guild.channels.cache.values()) {
+      if (!channel.isVoiceBased()) continue;
+      const eligible = this.getEligibleMembers(channel, guild);
+      if (eligible.length === 0) continue;
+
+      const state = this.channels.get(`${guild.id}:${channel.id}`);
+      const happyHourEndsAtMs =
+        state?.active && nowMs < state.active.endsAtMs ? state.active.endsAtMs : null;
+
+      summaries.push({
+        channelId: channel.id,
+        activeCount: eligible.length,
+        happyHourEndsAtMs,
+      });
+    }
+
+    return summaries.sort((a, b) => b.activeCount - a.activeCount);
+  }
+
+  async evaluateHappyHourPresence(params: {
+    guildId: string;
+    channelId: string;
+    eligibleUserIds: string[];
+    settings: GuildSettings;
+    onEnd: (winnerIds: string[], rewardPoints: number) => void;
+  }): Promise<VoiceHappyHourEvaluation> {
+    const { guildId, channelId, eligibleUserIds, settings, onEnd } = params;
+    if (!settings.voiceHappyHourEnabled) {
+      return { type: 'none' };
+    }
+
+    const key = `${guildId}:${channelId}`;
+    const state = this.getChannelState(key);
+    const timestamp = this.now();
+
+    if (state.active) {
+      if (timestamp >= state.active.endsAtMs) {
+        clearTimeout(state.active.timer);
+        const winners = Array.from(state.active.rewardedUsers);
+        const rewardPoints = state.active.rewardPoints;
+        state.active = null;
+        state.cooldownUntilMs = timestamp + ECONOMY_CONFIG.voice.happyHourCooldownMs;
+        onEnd(winners, rewardPoints);
+        return { type: 'none' };
+      }
+
+      const newlyRewardedIds: string[] = [];
+      for (const userId of eligibleUserIds) {
+        if (!state.active.rewardedUsers.has(userId)) {
+          state.active.rewardedUsers.add(userId);
+          await this.engagement.awardVoiceHappyHourBonus(
+            guildId,
+            userId,
+            state.active.rewardPoints,
+          );
+          newlyRewardedIds.push(userId);
+        }
+      }
+
+      if (newlyRewardedIds.length > 0) {
+        return {
+          type: 'rewarded_new',
+          newlyRewardedIds,
+          rewardPoints: state.active.rewardPoints,
+        };
+      }
+      return { type: 'none' };
+    }
+
+    if (timestamp < state.cooldownUntilMs) {
+      return { type: 'none' };
+    }
+
+    if (eligibleUserIds.length < settings.voiceHappyHourTriggerUsers) {
+      return { type: 'none' };
+    }
+
+    const endsAtMs = timestamp + ECONOMY_CONFIG.voice.happyHourDurationMs;
+    const rewardPoints = settings.voiceHappyHourRewardPoints;
+    const rewardedUsers = new Set<string>();
+
+    for (const userId of eligibleUserIds) {
+      rewardedUsers.add(userId);
+      await this.engagement.awardVoiceHappyHourBonus(guildId, userId, rewardPoints);
+    }
+
+    const timer = setTimeout(() => {
+      const current = this.channels.get(key);
+      if (!current?.active) return;
+      const winners = Array.from(current.active.rewardedUsers);
+      const pts = current.active.rewardPoints;
+      current.active = null;
+      current.cooldownUntilMs = this.now() + ECONOMY_CONFIG.voice.happyHourCooldownMs;
+      onEnd(winners, pts);
+    }, ECONOMY_CONFIG.voice.happyHourDurationMs);
+    timer.unref();
+
+    state.active = {
+      endsAtMs,
+      rewardPoints,
+      rewardedUsers,
+      timer,
+    };
+
+    return {
+      type: 'started',
+      endsAtMs,
+      activeCount: eligibleUserIds.length,
+      rewardPoints,
+      winnerIds: Array.from(rewardedUsers),
+    };
+  }
+
+  private async sendVoiceHappyHourAnnouncement(
+    guild: Guild,
+    voiceChannel: VoiceBasedChannel,
+    settings: GuildSettings,
+    payloadBuilder: () => ReturnType<typeof v2Payload>,
+  ): Promise<void> {
+    const targetIds = new Set<string>();
+    const fallbackAnnounceId = settings.voiceAnnounceChannelId ?? settings.mainChatChannelId;
+    if (fallbackAnnounceId) {
+      targetIds.add(fallbackAnnounceId);
+    }
+    if (voiceChannel.isTextBased()) {
+      targetIds.add(voiceChannel.id);
+    }
+
+    for (const channelId of targetIds) {
+      try {
+        const ch = await guild.channels.fetch(channelId).catch(() => null);
+        if (!ch || !ch.isTextBased() || !('send' in ch)) continue;
+        await ch.send(payloadBuilder());
+      } catch (err) {
+        logger.debug({ err, guildId: guild.id, channelId }, 'Could not send voice announcement');
+      }
+    }
+  }
+
+  private async processChannelHappyHour(
+    guild: Guild,
+    channel: VoiceBasedChannel,
+    settings: GuildSettings,
+    eligibleUserIds: string[],
+  ): Promise<void> {
+    const outcome = await this.evaluateHappyHourPresence({
+      guildId: guild.id,
+      channelId: channel.id,
+      eligibleUserIds,
+      settings,
+      onEnd: (winnerIds, rewardPoints) => {
+        void this.sendVoiceHappyHourAnnouncement(guild, channel, settings, () => ({
+          ...v2Payload(
+            buildVoiceHappyHourEndCard({
+              channelId: channel.id,
+              winnerIds,
+              rewardPoints,
+            }),
+          ),
+          allowedMentions: { users: winnerIds },
+        }));
+      },
+    });
+
+    if (outcome.type === 'started') {
+      await this.sendVoiceHappyHourAnnouncement(guild, channel, settings, () =>
+        v2Payload(
+          buildVoiceHappyHourStartCard({
+            channelId: channel.id,
+            endsAtMs: outcome.endsAtMs,
+            rewardPoints: outcome.rewardPoints,
+            activeCount: outcome.activeCount,
+          }),
+        ),
+      );
+    }
+  }
+
+  async handleVoiceStateUpdate(oldState: VoiceState, newState: VoiceState): Promise<void> {
+    if (newState.member?.user.bot || oldState.member?.user.bot) return;
+
+    const guild = newState.guild ?? oldState.guild;
+    const channel = newState.channel;
+    if (!channel || !channel.isVoiceBased()) return;
+
+    const settings = await this.engagement.getGuildSettings(guild.id);
+    if (!settings.voiceHappyHourEnabled) return;
+
+    const eligible = this.getEligibleMembers(channel, guild).map((m) => m.id);
+    await this.processChannelHappyHour(guild, channel, settings, eligible);
+  }
+
+  async runTick(): Promise<void> {
+    if (!this.client || !this.client.isReady() || this.tickInFlight) return;
+    this.tickInFlight = true;
+
+    try {
+      for (const guild of this.client.guilds.cache.values()) {
+        const settings = await this.engagement.getGuildSettings(guild.id);
+
+        for (const channel of guild.channels.cache.values()) {
+          if (!channel.isVoiceBased()) continue;
+          const eligible = this.getEligibleMembers(channel, guild);
+          if (eligible.length === 0) continue;
+
+          if (settings.voiceActivityEnabled && eligible.length >= settings.voiceMinMembers) {
+            for (const member of eligible) {
+              await this.engagement
+                .recordVoiceMinutes({
+                  guildId: guild.id,
+                  userId: member.id,
+                  minutes: 1,
+                  intervalMinutes: settings.voiceIntervalMinutes,
+                  rewardPoints: settings.voiceRewardPoints,
+                })
+                .catch((err: unknown) => {
+                  logger.warn(
+                    { err, guildId: guild.id, userId: member.id },
+                    'Failed to record voice activity minute',
+                  );
+                });
+            }
+          }
+
+          if (settings.voiceHappyHourEnabled) {
+            await this.processChannelHappyHour(
+              guild,
+              channel,
+              settings,
+              eligible.map((m) => m.id),
+            );
+          }
+        }
+      }
+    } finally {
+      this.tickInFlight = false;
+    }
+  }
+
+  dispose(): void {
+    if (this.tickInterval) {
+      clearInterval(this.tickInterval);
+      this.tickInterval = null;
+    }
+
+    for (const state of this.channels.values()) {
+      if (state.active) {
+        clearTimeout(state.active.timer);
+        state.active = null;
+      }
+    }
+    this.channels.clear();
+  }
+}

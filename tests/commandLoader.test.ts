@@ -9,6 +9,7 @@ import { HappyHourService } from '../src/services/happyHourService.js';
 import { NumberGuessService } from '../src/services/numberGuessService.js';
 import { PrivateRoomService } from '../src/services/privateRoomService.js';
 import { ShopService } from '../src/services/shopService.js';
+import { VoiceActivityService } from '../src/services/voiceActivityService.js';
 
 describe('loadCommands', () => {
   it('discovers and registers all slash commands on VisoClient', async () => {
@@ -18,6 +19,7 @@ describe('loadCommands', () => {
     const rooms = new PrivateRoomService(repo, engagement);
     const numberGuess = new NumberGuessService(engagement);
     const shop = new ShopService(repo, engagement);
+    const voiceActivity = new VoiceActivityService(engagement);
     const client = new VisoClient(
       { intents: [GatewayIntentBits.Guilds] },
       engagement,
@@ -25,17 +27,21 @@ describe('loadCommands', () => {
       rooms,
       numberGuess,
       shop,
+      voiceActivity,
     );
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(13);
+    expect(commands.length).toBeGreaterThanOrEqual(16);
     for (const name of [
       'ping',
       'rep',
+      'rep-kart',
       'gunluk',
       'profil',
       'siralama',
+      'ses',
+      'ses-ayar',
       'rep-ayar',
       'oda',
       'oda-ayar',
@@ -55,6 +61,7 @@ describe('loadCommands', () => {
     rooms.dispose();
     numberGuess.dispose();
     shop.dispose();
+    voiceActivity.dispose();
     await client.destroy();
     await repo.close();
   });

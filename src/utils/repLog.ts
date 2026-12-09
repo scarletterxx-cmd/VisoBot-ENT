@@ -1,7 +1,7 @@
 import type { Client, User } from 'discord.js';
 import type { RepTagKey } from '../config/economy.js';
 import { logger } from './logger.js';
-import { buildRepCard, v2Payload } from './ui.js';
+import { buildRepCardPayload } from './ui.js';
 
 export async function dispatchRepLog(params: {
   client: Client;
@@ -13,6 +13,9 @@ export async function dispatchRepLog(params: {
   recipientVisoPoints: number;
   reason: string | null;
   tag: RepTagKey | null;
+  repCardMessage?: string | null;
+  repCardImageUrl?: string | null;
+  repCardImageData?: string | null;
   sourceChannelId: string;
   sourceLabel: string;
 }): Promise<void> {
@@ -22,20 +25,24 @@ export async function dispatchRepLog(params: {
     const channel = await params.client.channels.fetch(params.logChannelId);
     if (!channel || !channel.isTextBased() || !('send' in channel)) return;
 
-    const card = buildRepCard({
+    const payload = buildRepCardPayload({
       fromUserId: params.fromUser.id,
       toUserId: params.toUser.id,
-      toAvatarUrl: params.toUser.displayAvatarURL(),
+      toDisplayName: params.toUser.displayName,
+      toAvatarUrl: params.toUser.displayAvatarURL({ size: 512 }),
       awardedPoints: params.awardedPoints,
       recipientRepCount: params.recipientRepCount,
       recipientVisoPoints: params.recipientVisoPoints,
       reason: params.reason,
       tag: params.tag,
+      repCardMessage: params.repCardMessage ?? null,
+      repCardImageUrl: params.repCardImageUrl ?? null,
+      repCardImageData: params.repCardImageData ?? null,
       sourceLabel: `${params.sourceLabel} • Kanal: <#${params.sourceChannelId}>`,
     });
 
     await channel.send({
-      ...v2Payload(card),
+      ...payload,
       allowedMentions: { users: [] },
     });
   } catch (err) {

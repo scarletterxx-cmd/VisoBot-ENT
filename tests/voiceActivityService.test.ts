@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ECONOMY_CONFIG } from '../src/config/economy.js';
+import { createDatabase } from '../src/db/database.js';
+import { SqliteRepository } from '../src/db/sqliteRepository.js';
+import { EngagementService } from '../src/services/engagementService.js';
+import {
+  isEligibleVoiceState,
+  VoiceActivityService,
+} from '../src/services/voiceActivityService.js';
+import { buildRepCardPayload } from '../src/utils/ui.js';
+
+const GUILD_ID = 'guild-voice';
+const CHANNEL_ID = 'vc-1';
+
+describe('VoiceActivityService & Rep Card payload', () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  it('filters out bots, AFK channels, and deafened users in isEligibleVoiceState', () => {
+    expect(
+      isEligibleVoiceState({
+        isBot: false,
+        channelId: 'vc-1',
+        afkChannelId: 'vc-afk',
+        selfDeaf: false,
+        serverDeaf: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      isEligibleVoiceState({
+        isBot: true,
+        channelId: 'vc-1',
+        afkChannelId: 'vc-afk',
+        selfDeaf: false,
+        serverDeaf: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      isEligibleVoiceState({
+        isBot: false,
+        channelId: 'vc-afk',
+        afkChannelId: 'vc-afk',
+        selfDeaf: false,
+        serverDeaf: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      isEligibleVoiceState({
+        isBot: false,
+        channelId: 'vc-1',
+        afkChannelId: 'vc-afk',
+        selfDeaf: true,
+        serverDeaf: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('triggers Voice Happy Hour, rewards participants once, and respects cooldown', async () => {
+    vi.useFakeTimers();
+    let nowMs = Date.UTC(2026, 2, 1, 18, 0, 0);
+
+    const repo = new SqliteRepository(createDatabase(':memory:'));
+    cleanups.push(() => repo.close());
+
+    const engagement = new EngagementService(repo, { now: () => nowMs });
+    const voiceActivity = new VoiceActivityService(engagement, { now: () => nowMs });
+    cleanups.push(() => voiceActivity.dispose());
+
+    const settings = await engagement.getGuildSettings(GUILD_ID);
+    const onEnd = vi.fn();
+
+    const belowThreshold = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u2', 'u3'],
+      settings,
+      onEnd,
+    });
+    expect(belowThreshold).toEqual({ type: 'none' });
+
+    const started = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u2', 'u3', 'u4'],
+      settings,
+      onEnd,
+    });
+    expect(started.type).toBe('started');
+    if (started.type === 'started') {
+      expect(started.winnerIds).toEqual(['u1', 'u2', 'u3', 'u4']);
+      expect(started.rewardPoints).toBe(ECONOMY_CONFIG.voice.happyHourRewardPoints);
+    }
+
+    // Late joiner while Voice Happy Hour is active gets rewarded once, existing users do not duplicate
+    nowMs += 30_000;
+    const joiner = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u5'],
+      settings,
+      onEnd,
+    });
+    expect(joiner).toEqual({
+      type: 'rewarded_new',
+      newlyRewardedIds: ['u5'],
+      rewardPoints: ECONOMY_CONFIG.voice.happyHourRewardPoints,
+    });
+
+    const u1Profile = await engagement.getProfile(GUILD_ID, 'u1');
+    const u5Profile = await engagement.getProfile(GUILD_ID, 'u5');
+    expect(u1Profile.visoPoints).toBe(ECONOMY_CONFIG.voice.happyHourRewardPoints);
+    expect(u5Profile.visoPoints).toBe(ECONOMY_CONFIG.voice.happyHourRewardPoints);
+
+    // Advance timer to end session -> enters cooldown
+    nowMs += ECONOMY_CONFIG.voice.happyHourDurationMs;
+    await vi.advanceTimersByTimeAsync(ECONOMY_CONFIG.voice.happyHourDurationMs);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+
+    const duringCooldown = await voiceActivity.evaluateHappyHourPresence({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      eligibleUserIds: ['u1', 'u2', 'u3', 'u4'],
+      settings,
+      onEnd,
+    });
+    expect(duringCooldown).toEqual({ type: 'none' });
+  });
+
+  it('builds Rep Card payload with attachment when base64 image data is provided', () => {
+    const samplePngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2Z0AAAAASUVORK5CYII=';
+
+    const payload = buildRepCardPayload({
+      fromUserId: 'u1',
+      toUserId: 'u2',
+      toDisplayName: 'Tester',
+      toAvatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
+      awardedPoints: 3,
+      recipientRepCount: 5,
+      recipientVisoPoints: 15,
+      reason: 'Çok yardımcı',
+      tag: 'yardim',
+      repCardMessage: 'Teşekkürler dostum!',
+      repCardImageData: `data:image/png;base64,${samplePngBase64}`,
+      includeProfileButton: true,
+    });
+
+    expect(payload.components).toHaveLength(1);
+    expect(payload.files).toHaveLength(1);
+  });
+});

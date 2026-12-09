@@ -4,6 +4,7 @@ import type { HappyHourService } from '../services/happyHourService.js';
 import type { NumberGuessService } from '../services/numberGuessService.js';
 import type { PrivateRoomService } from '../services/privateRoomService.js';
 import type { ShopService } from '../services/shopService.js';
+import type { VoiceActivityService } from '../services/voiceActivityService.js';
 import type { SlashCommand } from '../types/command.js';
 
 export class VisoClient extends Client {
@@ -14,6 +15,7 @@ export class VisoClient extends Client {
   public readonly rooms: PrivateRoomService;
   public readonly numberGuess: NumberGuessService;
   public readonly shop: ShopService;
+  public readonly voiceActivity: VoiceActivityService;
 
   constructor(
     options: ClientOptions,
@@ -22,6 +24,7 @@ export class VisoClient extends Client {
     rooms: PrivateRoomService,
     numberGuess: NumberGuessService,
     shop: ShopService,
+    voiceActivity: VoiceActivityService,
   ) {
     super(options);
     this.engagement = engagement;
@@ -29,5 +32,6 @@ export class VisoClient extends Client {
     this.rooms = rooms;
     this.numberGuess = numberGuess;
     this.shop = shop;
+    this.voiceActivity = voiceActivity;
   }
 }

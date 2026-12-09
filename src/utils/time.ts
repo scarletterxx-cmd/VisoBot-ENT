@@ -15,6 +15,18 @@ export function formatDurationTr(ms: number): string {
 }
 
 /**
+ * Formats a non-negative integer minute count into a concise Turkish duration string.
+ */
+export function formatMinutesTr(totalMinutes: number): string {
+  const safe = Math.max(0, Math.floor(totalMinutes));
+  const hours = Math.floor(safe / 60);
+  const minutes = safe % 60;
+  if (hours > 0 && minutes > 0) return `${hours} saat ${minutes} dakika`;
+  if (hours > 0) return `${hours} saat`;
+  return `${minutes} dakika`;
+}
+
+/**
  * Returns `YYYY-MM-DD` for {@link timestampMs} in the given IANA {@link timeZone}.
  */
 export function getCalendarDay(timestampMs: number, timeZone: string): string {
