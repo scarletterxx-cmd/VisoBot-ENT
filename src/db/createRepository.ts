@@ -1,8 +1,6 @@
 import { logger } from '../utils/logger.js';
-import { createDatabase } from './database.js';
 import { MongoRepository } from './mongoRepository.js';
 import type { BotRepository } from './repository.js';
-import { SqliteRepository } from './sqliteRepository.js';
 
 export async function createBotRepository(config: {
   mongoUri?: string;
@@ -15,6 +13,11 @@ export async function createBotRepository(config: {
     return { repository: repo, backend: 'mongodb' };
   }
 
+  // Lazy-load node:sqlite only when falling back to local SQLite so Node 20 hosts using MongoDB never fail.
+  const [{ createDatabase }, { SqliteRepository }] = await Promise.all([
+    import('./database.js'),
+    import('./sqliteRepository.js'),
+  ]);
   const db = createDatabase(config.sqlitePath);
   logger.info({ path: config.sqlitePath }, 'Using local SQLite repository');
   return { repository: new SqliteRepository(db), backend: 'sqlite' };

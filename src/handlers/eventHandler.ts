@@ -1,9 +1,12 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ClientEvents } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import type { BotEvent } from '../types/command.js';
 import { logger } from '../utils/logger.js';
 import { loadModules } from '../utils/moduleLoader.js';
+
+const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 function isBotEvent(value: unknown): value is BotEvent {
   if (typeof value !== 'object' || value === null) return false;
@@ -16,7 +19,7 @@ function isBotEvent(value: unknown): value is BotEvent {
  */
 export async function loadEvents(
   client: VisoClient,
-  eventsDir = path.resolve(import.meta.dirname, '../events'),
+  eventsDir = path.resolve(CURRENT_DIR, '../events'),
 ): Promise<number> {
   const modules = await loadModules<unknown>(eventsDir);
   let count = 0;

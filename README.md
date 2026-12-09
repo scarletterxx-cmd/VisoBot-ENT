@@ -15,10 +15,10 @@ TypeScript + `discord.js` v14 (Components V2) ile hazırlanmış, MongoDB ve SQL
   - **Happy Hour** (1 dk içinde 5 farklı üye yazarsa 1 dk boyunca yazanlara `+5 VisoPuan`)
   - **Sayı Tahmini Etkinliği** (`/etkinlik`, `/etkinlik-ayar` — 30 dakikada bir 1–100 arası sayı, `+10 VisoPuan`)
 
-## Kurulum ve Veritabanı
+## Kurulum ve MongoDB Geçişi
 
 1. `.env.example` dosyasını `.env` olarak kopyala (`DISCORD_TOKEN`, `DISCORD_CLIENT_ID`).
-2. **MongoDB (Önerilen — Render / Bulut için):** `.env` dosyasına `MONGODB_URI` ve `MONGODB_DB_NAME=visobot` gir. `MONGODB_URI` boş bırakılırsa yerel SQLite (`DATABASE_PATH`) kullanılır.
+2. **MongoDB Atlas:** `.env` dosyasına `MONGODB_URI` ve `MONGODB_DB_NAME=visobot` gir. `MONGODB_URI` boş bırakılırsa yerel SQLite (`DATABASE_PATH`) kullanılır.
 3. Yerel SQLite verilerini MongoDB'ye aktarmak için:
    ```bash
    pnpm migrate:mongo
@@ -29,6 +29,25 @@ TypeScript + `discord.js` v14 (Components V2) ile hazırlanmış, MongoDB ve SQL
    pnpm dev
    ```
 
-## Render ile Yayınlama
+## Wispbyte Hosting ile Çalıştırma
 
-Depodaki `render.yaml` dosyası Render üzerinde kesintisiz **Background Worker** (`pnpm build` + `pnpm start`) için hazırdır. Eğer `PORT` tanımlı bir Web Service ortamında çalıştırılırsa `/health` uç noktası da otomatik açılır.
+1. Wispbyte panelinde **Node.js** sunucusu oluştur (**Node 20** veya **Node 22** seç; Node 22 önerilir).
+2. **Startup / Git** ayarlarından:
+   - **Git Repo:** `https://github.com/scarletterxx-cmd/VisoBot-ENT.git` (`main` branch)
+   - **Main File:** `dist/index.js`
+3. Sunucu dosya yöneticisinde `.env` dosyasını oluştur (veya Startup Variables ekle):
+   ```env
+   DISCORD_TOKEN=...
+   DISCORD_CLIENT_ID=...
+   DISCORD_GUILD_ID=1289651738046890086
+   MONGODB_URI=mongodb+srv://...
+   MONGODB_DB_NAME=visobot
+   BOT_TIMEZONE=Europe/Istanbul
+   NODE_ENV=production
+   LOG_LEVEL=info
+   ```
+4. Derleme ve başlatma:
+   ```bash
+   npm install --include=dev && npm run build && npm start
+   ```
+   _(Komutlarda değişiklik yaptıysan bir kez `npm run deploy:commands` çalıştır.)_
