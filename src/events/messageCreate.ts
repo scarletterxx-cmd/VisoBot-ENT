@@ -1,4 +1,4 @@
-import { Events } from 'discord.js';
+import { Events, type Message } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { BotEvent } from '../types/command.js';
@@ -57,6 +57,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
 
     // 2. Happy Hour tracking & rewards
     if (settings.happyHourEnabled) {
+      let startMessagePromise: Promise<Message | null> | null = null;
       const outcome = await client.happyHour.handleMessage({
         guildId: message.guildId,
         channelId: message.channelId,
@@ -66,17 +67,24 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
             winnerIds,
             rewardPoints: ECONOMY_CONFIG.happyHour.rewardPoints,
           });
-          void message.channel
-            .send({
-              ...v2Payload(endCard),
-              allowedMentions: { users: winnerIds },
-            })
-            .catch((err: unknown) => {
-              logger.warn(
-                { err, channelId: message.channelId },
-                'Failed to send Happy Hour end card',
-              );
-            });
+          void (async () => {
+            const [startMessage, endMessage] = await Promise.all([
+              startMessagePromise ?? Promise.resolve(null),
+              message.channel
+                .send({
+                  ...v2Payload(endCard),
+                  allowedMentions: { users: winnerIds },
+                })
+                .catch((err: unknown) => {
+                  logger.warn(
+                    { err, channelId: message.channelId },
+                    'Failed to send Happy Hour end card',
+                  );
+                  return null;
+                }),
+            ]);
+            client.happyHour.scheduleMessageDeletion([startMessage, endMessage]);
+          })();
         },
       });
 
@@ -86,12 +94,14 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
           rewardPoints: outcome.rewardPoints,
           triggerCount: outcome.triggerCount,
         });
-        await message.channel.send(v2Payload(startCard)).catch((err: unknown) => {
+        startMessagePromise = message.channel.send(v2Payload(startCard)).catch((err: unknown) => {
           logger.warn(
             { err, channelId: message.channelId },
             'Failed to send Happy Hour start card',
           );
+          return null;
         });
+        await startMessagePromise;
       } else if (outcome.type === 'rewarded') {
         await message.react('💎').catch(() => {});
       }

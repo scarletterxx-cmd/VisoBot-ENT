@@ -1,3 +1,4 @@
+import type { Message } from 'discord.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ECONOMY_CONFIG } from '../src/config/economy.js';
 import { createDatabase } from '../src/db/database.js';
@@ -7,6 +8,7 @@ import {
   isEligibleVoiceState,
   VoiceActivityService,
 } from '../src/services/voiceActivityService.js';
+import { scheduleMessagesDeletion } from '../src/utils/messageCleanup.js';
 import { buildRepCardPayload } from '../src/utils/ui.js';
 
 const GUILD_ID = 'guild-voice';
@@ -156,5 +158,30 @@ describe('VoiceActivityService & Rep Card payload', () => {
 
     expect(payload.components).toHaveLength(1);
     expect(payload.files).toHaveLength(1);
+  });
+
+  it('schedules deletion of Happy Hour messages 5 minutes after completion', async () => {
+    vi.useFakeTimers();
+    const deleteStart = vi.fn().mockResolvedValue(undefined);
+    const deleteEnd = vi.fn().mockResolvedValue(undefined);
+    const startMsg = { id: 'm1', channelId: 'c1', delete: deleteStart } as unknown as Message;
+    const endMsg = { id: 'm2', channelId: 'c1', delete: deleteEnd } as unknown as Message;
+    const registry = new Set<ReturnType<typeof setTimeout>>();
+
+    scheduleMessagesDeletion(
+      [startMsg, endMsg, null],
+      ECONOMY_CONFIG.happyHour.messageDeleteDelayMs,
+      registry,
+    );
+
+    expect(registry.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(ECONOMY_CONFIG.happyHour.messageDeleteDelayMs - 1000);
+    expect(deleteStart).not.toHaveBeenCalled();
+    expect(deleteEnd).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(deleteStart).toHaveBeenCalledTimes(1);
+    expect(deleteEnd).toHaveBeenCalledTimes(1);
+    expect(registry.size).toBe(0);
   });
 });

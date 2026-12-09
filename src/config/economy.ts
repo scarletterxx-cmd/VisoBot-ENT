@@ -72,6 +72,8 @@ export const ECONOMY_CONFIG = {
     rewardPoints: 5,
     /** Cooldown after a Happy Hour ends before another can trigger in the same channel. */
     cooldownMs: 10 * 60 * 1000,
+    /** Delay after Happy Hour ends before cleaning up its announcement messages (5 minutes). */
+    messageDeleteDelayMs: 5 * 60 * 1000,
   },
   voice: {
     /** Interval for scanning active voice channels (1 minute). */
@@ -92,6 +94,8 @@ export const ECONOMY_CONFIG = {
     happyHourRewardPoints: 5,
     /** Cooldown before Voice Happy Hour can re-trigger in the same voice channel (15 minutes). */
     happyHourCooldownMs: 15 * 60 * 1000,
+    /** Delay after Voice Happy Hour ends before cleaning up its announcement messages (5 minutes). */
+    happyHourMessageDeleteDelayMs: 5 * 60 * 1000,
   },
   privateRooms: {
     /** Minimum Rep required to rent/open a private voice room (not consumed). */

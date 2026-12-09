@@ -143,10 +143,10 @@ export function buildVoiceStatusCard(params: {
 }
 
 export function buildVoiceConfigCard(settings: GuildSettings): ContainerBuilder {
-  const announceText = settings.voiceAnnounceChannelId
-    ? `<#${settings.voiceAnnounceChannelId}>`
-    : settings.mainChatChannelId
-      ? `<#${settings.mainChatChannelId}> *(Ana Sohbet varsayılanı)*`
+  const announceText =
+    settings.voiceAnnounceChannelId &&
+    settings.voiceAnnounceChannelId !== settings.mainChatChannelId
+      ? `<#${settings.voiceAnnounceChannelId}>`
       : '`Yalnızca ses kanalı sohbeti`';
 
   return new ContainerBuilder()

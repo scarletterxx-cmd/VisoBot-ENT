@@ -1,6 +1,14 @@
-import type { Client, Guild, GuildMember, VoiceBasedChannel, VoiceState } from 'discord.js';
+import type {
+  Client,
+  Guild,
+  GuildMember,
+  Message,
+  VoiceBasedChannel,
+  VoiceState,
+} from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import { logger } from '../utils/logger.js';
+import { scheduleMessagesDeletion } from '../utils/messageCleanup.js';
 import { v2Payload } from '../utils/ui.js';
 import {
   buildVoiceHappyHourEndCard,
@@ -49,6 +57,8 @@ export class VoiceActivityService {
   private readonly engagement: EngagementService;
   private readonly now: () => number;
   private readonly channels = new Map<string, VoiceChannelSessionState>();
+  private readonly happyHourStartMessages = new Map<string, Promise<Message[]>>();
+  private readonly deleteTimers = new Set<ReturnType<typeof setTimeout>>();
   private tickInterval: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
   private tickInFlight = false;
@@ -245,25 +255,30 @@ export class VoiceActivityService {
     voiceChannel: VoiceBasedChannel,
     settings: GuildSettings,
     payloadBuilder: () => ReturnType<typeof v2Payload>,
-  ): Promise<void> {
+  ): Promise<Message[]> {
     const targetIds = new Set<string>();
-    const fallbackAnnounceId = settings.voiceAnnounceChannelId ?? settings.mainChatChannelId;
-    if (fallbackAnnounceId) {
-      targetIds.add(fallbackAnnounceId);
+    if (
+      settings.voiceAnnounceChannelId &&
+      settings.voiceAnnounceChannelId !== settings.mainChatChannelId
+    ) {
+      targetIds.add(settings.voiceAnnounceChannelId);
     }
     if (voiceChannel.isTextBased()) {
       targetIds.add(voiceChannel.id);
     }
 
+    const sentMessages: Message[] = [];
     for (const channelId of targetIds) {
       try {
         const ch = await guild.channels.fetch(channelId).catch(() => null);
         if (!ch || !ch.isTextBased() || !('send' in ch)) continue;
-        await ch.send(payloadBuilder());
+        const sent = await ch.send(payloadBuilder());
+        sentMessages.push(sent);
       } catch (err) {
         logger.debug({ err, guildId: guild.id, channelId }, 'Could not send voice announcement');
       }
     }
+    return sentMessages;
   }
 
   private async processChannelHappyHour(
@@ -272,27 +287,42 @@ export class VoiceActivityService {
     settings: GuildSettings,
     eligibleUserIds: string[],
   ): Promise<void> {
+    const key = `${guild.id}:${channel.id}`;
     const outcome = await this.evaluateHappyHourPresence({
       guildId: guild.id,
       channelId: channel.id,
       eligibleUserIds,
       settings,
       onEnd: (winnerIds, rewardPoints) => {
-        void this.sendVoiceHappyHourAnnouncement(guild, channel, settings, () => ({
-          ...v2Payload(
-            buildVoiceHappyHourEndCard({
-              channelId: channel.id,
-              winnerIds,
-              rewardPoints,
-            }),
-          ),
-          allowedMentions: { users: winnerIds },
-        }));
+        const startPromise = this.happyHourStartMessages.get(key);
+        this.happyHourStartMessages.delete(key);
+
+        void (async () => {
+          const [startMessages, endMessages] = await Promise.all([
+            startPromise ?? Promise.resolve([]),
+            this.sendVoiceHappyHourAnnouncement(guild, channel, settings, () => ({
+              ...v2Payload(
+                buildVoiceHappyHourEndCard({
+                  channelId: channel.id,
+                  winnerIds,
+                  rewardPoints,
+                }),
+              ),
+              allowedMentions: { users: winnerIds },
+            })),
+          ]);
+
+          scheduleMessagesDeletion(
+            [...startMessages, ...endMessages],
+            ECONOMY_CONFIG.voice.happyHourMessageDeleteDelayMs,
+            this.deleteTimers,
+          );
+        })();
       },
     });
 
     if (outcome.type === 'started') {
-      await this.sendVoiceHappyHourAnnouncement(guild, channel, settings, () =>
+      const startPromise = this.sendVoiceHappyHourAnnouncement(guild, channel, settings, () =>
         v2Payload(
           buildVoiceHappyHourStartCard({
             channelId: channel.id,
@@ -302,6 +332,8 @@ export class VoiceActivityService {
           }),
         ),
       );
+      this.happyHourStartMessages.set(key, startPromise);
+      await startPromise;
     }
   }
 
@@ -379,5 +411,11 @@ export class VoiceActivityService {
       }
     }
     this.channels.clear();
+    this.happyHourStartMessages.clear();
+
+    for (const timer of this.deleteTimers) {
+      clearTimeout(timer);
+    }
+    this.deleteTimers.clear();
   }
 }

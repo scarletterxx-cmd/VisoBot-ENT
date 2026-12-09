@@ -1,4 +1,6 @@
+import type { Message } from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
+import { scheduleMessagesDeletion } from '../utils/messageCleanup.js';
 import type { EngagementService } from './engagementService.js';
 
 interface ActiveSession {
@@ -30,6 +32,7 @@ export type HappyHourMessageOutcome =
 
 export class HappyHourService {
   private readonly channels = new Map<string, ChannelState>();
+  private readonly deleteTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly engagement: EngagementService;
   private readonly now: () => number;
 
@@ -142,6 +145,13 @@ export class HappyHourService {
     return Boolean(state?.active && this.now() < state.active.endsAtMs);
   }
 
+  scheduleMessageDeletion(
+    messages: Array<Message | null | undefined>,
+    delayMs = ECONOMY_CONFIG.happyHour.messageDeleteDelayMs,
+  ): void {
+    scheduleMessagesDeletion(messages, delayMs, this.deleteTimers);
+  }
+
   dispose(): void {
     for (const state of this.channels.values()) {
       if (state.active) {
@@ -150,5 +160,10 @@ export class HappyHourService {
       }
     }
     this.channels.clear();
+
+    for (const timer of this.deleteTimers) {
+      clearTimeout(timer);
+    }
+    this.deleteTimers.clear();
   }
 }
