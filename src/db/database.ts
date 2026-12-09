@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   voice_happy_hour_trigger_users INTEGER NOT NULL DEFAULT 4,
   voice_happy_hour_chance_percent INTEGER NOT NULL DEFAULT 30,
   voice_happy_hour_reward_points INTEGER NOT NULL DEFAULT 5,
+  voice_happy_hour_mention_users INTEGER NOT NULL DEFAULT 1,
   voice_announce_channel_id TEXT,
   room_category_id TEXT,
   room_min_rep INTEGER NOT NULL DEFAULT 10,
@@ -199,6 +200,12 @@ export function createDatabase(dbPath: string): DatabaseSync {
     'guild_settings',
     'voice_happy_hour_reward_points',
     'INTEGER NOT NULL DEFAULT 5',
+  );
+  ensureColumn(
+    db,
+    'guild_settings',
+    'voice_happy_hour_mention_users',
+    'INTEGER NOT NULL DEFAULT 1',
   );
   ensureColumn(db, 'guild_settings', 'voice_announce_channel_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'room_category_id', 'TEXT');

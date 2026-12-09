@@ -182,9 +182,13 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
         ? await client.engagement.updateGuildSettings(interaction.guildId, {
             voiceActivityEnabled: !current.voiceActivityEnabled,
           })
-        : await client.engagement.updateGuildSettings(interaction.guildId, {
-            voiceHappyHourEnabled: !current.voiceHappyHourEnabled,
-          });
+        : arg1 === 'toggle_mention'
+          ? await client.engagement.updateGuildSettings(interaction.guildId, {
+              voiceHappyHourMentionUsers: !current.voiceHappyHourMentionUsers,
+            })
+          : await client.engagement.updateGuildSettings(interaction.guildId, {
+              voiceHappyHourEnabled: !current.voiceHappyHourEnabled,
+            });
 
     await interaction.update({
       components: [buildVoiceConfigCard(updated)],

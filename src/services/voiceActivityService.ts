@@ -357,7 +357,9 @@ export class VoiceActivityService {
                   rewardPoints,
                 }),
               ),
-              allowedMentions: { users: winnerIds },
+              allowedMentions: {
+                users: settings.voiceHappyHourMentionUsers ? winnerIds : [],
+              },
             })),
           ]);
 

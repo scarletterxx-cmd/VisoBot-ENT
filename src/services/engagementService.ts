@@ -58,6 +58,7 @@ export class EngagementService {
       voiceHappyHourTriggerUsers: ECONOMY_CONFIG.voice.happyHourTriggerUsers,
       voiceHappyHourChancePercent: ECONOMY_CONFIG.voice.happyHourChancePercent,
       voiceHappyHourRewardPoints: ECONOMY_CONFIG.voice.happyHourRewardPoints,
+      voiceHappyHourMentionUsers: true,
       voiceAnnounceChannelId: null,
       roomCategoryId: null,
       roomMinRep: ECONOMY_CONFIG.privateRooms.minRepRequired,
@@ -115,6 +116,8 @@ export class EngagementService {
         patch.voiceHappyHourChancePercent ?? current.voiceHappyHourChancePercent,
       voiceHappyHourRewardPoints:
         patch.voiceHappyHourRewardPoints ?? current.voiceHappyHourRewardPoints,
+      voiceHappyHourMentionUsers:
+        patch.voiceHappyHourMentionUsers ?? current.voiceHappyHourMentionUsers,
       voiceAnnounceChannelId:
         patch.voiceAnnounceChannelId === undefined
           ? current.voiceAnnounceChannelId

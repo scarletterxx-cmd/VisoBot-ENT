@@ -23,6 +23,7 @@ export interface GuildSettings {
   voiceHappyHourTriggerUsers: number;
   voiceHappyHourChancePercent: number;
   voiceHappyHourRewardPoints: number;
+  voiceHappyHourMentionUsers: boolean;
   voiceAnnounceChannelId: string | null;
   roomCategoryId: string | null;
   roomMinRep: number;

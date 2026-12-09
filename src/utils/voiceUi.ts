@@ -168,6 +168,7 @@ export function buildVoiceConfigCard(settings: GuildSettings): ContainerBuilder 
           `> 👥 **Minimum Aktif Üye:** \`${settings.voiceMinMembers} kişi\``,
           `> 🎉 **Ses Happy Hour:** ${settings.voiceHappyHourEnabled ? '✅ Açık' : '❌ Kapalı'}`,
           `> 🕒 **Ses Happy Hour Kuralı:** Her saat başı (\`xx:00\`) **%${settings.voiceHappyHourChancePercent}** şans • \`${settings.voiceHappyHourTriggerUsers}+ aktif üye\` → \`+${settings.voiceHappyHourRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          `> 🔔 **Kazanan Etiketi (Ping):** ${settings.voiceHappyHourMentionUsers ? '✅ Açık' : '❌ Kapalı'}`,
           `> 📢 **Duyuru Kanalı:** ${announceText}`,
         ].join('\n'),
       ),
@@ -187,6 +188,13 @@ export function buildVoiceConfigCard(settings: GuildSettings): ContainerBuilder 
           )
           .setEmoji('🎉')
           .setStyle(settings.voiceHappyHourEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('sesayar:toggle_mention')
+          .setLabel(settings.voiceHappyHourMentionUsers ? 'Etiket: Açık' : 'Etiket: Kapalı')
+          .setEmoji('🔔')
+          .setStyle(
+            settings.voiceHappyHourMentionUsers ? ButtonStyle.Success : ButtonStyle.Secondary,
+          ),
       ),
     )
     .addTextDisplayComponents(

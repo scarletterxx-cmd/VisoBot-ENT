@@ -78,6 +78,12 @@ export const sesAyarCommand: SlashCommand = {
             .setMaxValue(100)
             .setRequired(false),
         )
+        .addBooleanOption((opt) =>
+          opt
+            .setName('etiket')
+            .setDescription('Ses Happy Hour bitince kazananlar etiketlensin (ping) mi?')
+            .setRequired(false),
+        )
         .addChannelOption((opt) =>
           opt
             .setName('duyuru_kanali')
@@ -135,6 +141,7 @@ export const sesAyarCommand: SlashCommand = {
       const triggerUsers = interaction.options.getInteger('kisi_sayisi');
       const rewardPoints = interaction.options.getInteger('odul');
       const chancePercent = interaction.options.getInteger('sans');
+      const mentionUsers = interaction.options.getBoolean('etiket');
       const channel = interaction.options.getChannel('duyuru_kanali');
       const resetChannel = interaction.options.getBoolean('kanal_sifirla') ?? false;
 
@@ -143,6 +150,7 @@ export const sesAyarCommand: SlashCommand = {
         ...(triggerUsers !== null ? { voiceHappyHourTriggerUsers: triggerUsers } : {}),
         ...(rewardPoints !== null ? { voiceHappyHourRewardPoints: rewardPoints } : {}),
         ...(chancePercent !== null ? { voiceHappyHourChancePercent: chancePercent } : {}),
+        ...(mentionUsers !== null ? { voiceHappyHourMentionUsers: mentionUsers } : {}),
         ...(resetChannel
           ? { voiceAnnounceChannelId: null }
           : channel
