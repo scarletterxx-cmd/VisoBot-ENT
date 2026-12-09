@@ -1,4 +1,10 @@
-import { Collection, Events, PermissionFlagsBits, type ButtonInteraction } from 'discord.js';
+import {
+  Collection,
+  Events,
+  PermissionFlagsBits,
+  type ButtonInteraction,
+  type RepliableInteraction,
+} from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import {
   handleRoomButton,
@@ -109,6 +115,26 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
   }
 }
 
+async function replyUnexpectedError(interaction: RepliableInteraction): Promise<void> {
+  const errorCard = buildInfoCard({
+    title: '❌ Beklenmeyen Hata',
+    description: 'İşlem çalıştırılırken bir sorun oluştu. Lütfen biraz sonra tekrar dene.',
+    color: UI_COLORS.rose,
+  });
+
+  try {
+    if (interaction.deferred) {
+      await interaction.editReply(v2Payload(errorCard));
+    } else if (interaction.replied) {
+      await interaction.followUp(v2Payload(errorCard, true));
+    } else {
+      await interaction.reply(v2Payload(errorCard, true));
+    }
+  } catch (replyErr) {
+    logger.debug({ err: replyErr }, 'Failed to send fallback error reply');
+  }
+}
+
 export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
   name: Events.InteractionCreate,
   async execute(interaction) {
@@ -117,6 +143,7 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
         await handleButtonInteraction(interaction);
       } catch (err) {
         logger.error({ err, customId: interaction.customId }, 'Error handling button interaction');
+        await replyUnexpectedError(interaction);
       }
       return;
     }
@@ -132,6 +159,7 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
           { err, customId: interaction.customId },
           'Error handling select menu interaction',
         );
+        await replyUnexpectedError(interaction);
       }
       return;
     }
@@ -141,6 +169,7 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
         await handleRoomModal(interaction);
       } catch (err) {
         logger.error({ err, customId: interaction.customId }, 'Error handling modal submission');
+        await replyUnexpectedError(interaction);
       }
       return;
     }
@@ -195,17 +224,7 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
         'Error executing slash command',
       );
 
-      const errorCard = buildInfoCard({
-        title: '❌ Beklenmeyen Hata',
-        description: 'Komut çalıştırılırken bir sorun oluştu. Lütfen biraz sonra tekrar dene.',
-        color: UI_COLORS.rose,
-      });
-
-      if (interaction.replied || interaction.deferred) {
-        await interaction.followUp(v2Payload(errorCard, true));
-      } else {
-        await interaction.reply(v2Payload(errorCard, true));
-      }
+      await replyUnexpectedError(interaction);
     }
   },
 };

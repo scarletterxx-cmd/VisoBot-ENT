@@ -1,4 +1,4 @@
-import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js';
+import { MessageFlags, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import { buildShopCard, type ShopTab } from '../utils/shopUi.js';
@@ -40,9 +40,7 @@ async function replyWithPurchaseOutcome(
   if (options?.updatePersonalCard) {
     await interaction.deferUpdate();
   } else {
-    await interaction.deferReply({
-      ...v2Payload(buildInfoCard({ title: '⏳ İşleniyor...', description: 'Lütfen bekle.' }), true),
-    });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   }
 
   const res = await client.shop.purchaseItem({
@@ -60,7 +58,7 @@ async function replyWithPurchaseOutcome(
     if (options?.updatePersonalCard) {
       await interaction.followUp(v2Payload(errCard, true));
     } else {
-      await interaction.editReply({ components: [errCard] });
+      await interaction.editReply(v2Payload(errCard));
     }
     return;
   }
@@ -73,7 +71,7 @@ async function replyWithPurchaseOutcome(
       interaction.user.displayAvatarURL(),
       res.item.category === 'color' ? 'color' : 'perks',
     );
-    await interaction.editReply({ components: [card] });
+    await interaction.editReply(v2Payload(card));
   }
 
   const expiryText =
@@ -93,7 +91,7 @@ async function replyWithPurchaseOutcome(
   if (options?.updatePersonalCard) {
     await interaction.followUp(v2Payload(okCard, true));
   } else {
-    await interaction.editReply({ components: [okCard] });
+    await interaction.editReply(v2Payload(okCard));
   }
 }
 

@@ -1,4 +1,4 @@
-import { ChannelType, SlashCommandBuilder, type Client } from 'discord.js';
+import { ChannelType, MessageFlags, SlashCommandBuilder, type Client } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import { ECONOMY_CONFIG, type RoomDurationDays } from '../../config/economy.js';
 import type { PrivateRoom } from '../../services/privateRoomService.js';
@@ -129,9 +129,7 @@ export const odaCommand: SlashCommand = {
         return;
       }
 
-      await interaction.deferReply(
-        v2Payload(buildInfoCard({ title: '⏳', description: '...' }), true),
-      );
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const result = await client.rooms.purchaseAndCreateRoom({
         guild: interaction.guild,
         ownerId: interaction.user.id,
@@ -146,7 +144,7 @@ export const odaCommand: SlashCommand = {
           description: result.message,
           color: UI_COLORS.rose,
         });
-        await interaction.editReply({ components: [errCard] });
+        await interaction.editReply(v2Payload(errCard));
         return;
       }
 
@@ -156,9 +154,7 @@ export const odaCommand: SlashCommand = {
         ? await client.rooms.saveRoom({ ...result.room, controlMessageId: controlMsgId })
         : result.room;
 
-      await interaction.editReply({
-        components: [buildRoomControlPanel(finalRoom, avatarUrl)],
-      });
+      await interaction.editReply(v2Payload(buildRoomControlPanel(finalRoom, avatarUrl)));
       return;
     }
 
