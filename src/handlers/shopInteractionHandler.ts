@@ -1,8 +1,65 @@
-import { MessageFlags, type ButtonInteraction, type StringSelectMenuInteraction } from 'discord.js';
+import {
+  ActionRowBuilder,
+  MessageFlags,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
+} from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
+import { CUSTOM_ROLE_ITEM_KEY } from '../config/shopCatalog.js';
+import { downloadRoleIconBuffer, parseHexColor } from '../services/shopService.js';
 import { buildShopCard, type ShopTab } from '../utils/shopUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
+
+function buildCustomRoleCreateModal(): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId('magaza-custom-role:create')
+    .setTitle('👑 Kişisel Özel Rol Oluştur')
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('role_name')
+          .setLabel('Rol Adı (1-50 karakter)')
+          .setPlaceholder('Örn: Gece Yıldızı')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(1)
+          .setMaxLength(50)
+          .setRequired(true),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('primary_color')
+          .setLabel('Ana Renk (Hex Kodu)')
+          .setPlaceholder('#FF2E93')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(6)
+          .setMaxLength(7)
+          .setRequired(true),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('secondary_color')
+          .setLabel('2. Gradyan Rengi (Opsiyonel Hex)')
+          .setPlaceholder('#6C5CE7 (düz renk için boş bırak)')
+          .setStyle(TextInputStyle.Short)
+          .setMaxLength(7)
+          .setRequired(false),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('icon_input')
+          .setLabel('İkon: Emoji veya https:// PNG/JPG (Opsiyonel)')
+          .setPlaceholder('Örn: 🔥 veya https://... (dosya için /ozel-rol)')
+          .setStyle(TextInputStyle.Short)
+          .setMaxLength(300)
+          .setRequired(false),
+      ),
+    );
+}
 
 async function renderShopForUser(
   client: VisoClient,
@@ -107,6 +164,10 @@ export async function handleShopButton(interaction: ButtonInteraction): Promise<
   // Public permanent showcase actions (always reply ephemerally, never mutate the public message)
   if (namespace === 'magaza-pub') {
     if (action === 'buy' && arg) {
+      if (arg === CUSTOM_ROLE_ITEM_KEY) {
+        await handleCustomRoleBuyButton(interaction);
+        return true;
+      }
       await replyWithPurchaseOutcome(interaction, arg, { updatePersonalCard: false });
       return true;
     }
@@ -178,10 +239,241 @@ export async function handleShopButton(interaction: ButtonInteraction): Promise<
   }
 
   if (namespace === 'magaza-buy' && action === 'item' && arg) {
+    if (arg === CUSTOM_ROLE_ITEM_KEY) {
+      await handleCustomRoleBuyButton(interaction);
+      return true;
+    }
     await replyWithPurchaseOutcome(interaction, arg, { updatePersonalCard: true });
     return true;
   }
 
+  return true;
+}
+
+async function handleCustomRoleBuyButton(interaction: ButtonInteraction): Promise<void> {
+  if (!interaction.inGuild() || !interaction.guild || !interaction.guildId) return;
+  const client = interaction.client as VisoClient;
+
+  const eligibility = await client.shop.checkVisoredStarEligibility(
+    interaction.guild,
+    interaction.user.id,
+  );
+  if (!eligibility.ok) {
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: '🌟 Visored Star Gerekli',
+          description: eligibility.message,
+          color: UI_COLORS.rose,
+        }),
+        true,
+      ),
+    );
+    return;
+  }
+
+  const [item, existing, profile] = await Promise.all([
+    client.shop.getItem(interaction.guildId, CUSTOM_ROLE_ITEM_KEY),
+    client.shop.getActivePurchaseByItem(
+      interaction.guildId,
+      interaction.user.id,
+      CUSTOM_ROLE_ITEM_KEY,
+    ),
+    client.engagement.getProfile(interaction.guildId, interaction.user.id),
+  ]);
+
+  if (!item || !item.enabled) {
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: '❌ Ürün Aktif Değil',
+          description: 'Kişisel Özel Rol ürünü şu anda mağazada kapalı.',
+          color: UI_COLORS.rose,
+        }),
+        true,
+      ),
+    );
+    return;
+  }
+
+  if (profile.visoPoints < item.price) {
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: '💎 Yetersiz Bakiye',
+          description: `**${item.emoji} ${item.name}** için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Bakiyen: **${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}**.`,
+          color: UI_COLORS.amber,
+        }),
+        true,
+      ),
+    );
+    return;
+  }
+
+  const existingRole = existing?.roleId
+    ? await interaction.guild.roles.fetch(existing.roleId).catch(() => null)
+    : null;
+
+  if (existing && existingRole) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const res = await client.shop.createOrExtendCustomRole({
+      guild: interaction.guild,
+      userId: interaction.user.id,
+    });
+    if (!res.ok) {
+      await interaction.editReply(
+        v2Payload(
+          buildInfoCard({
+            title: '❌ Süre Uzatılamadı',
+            description: res.message,
+            color: UI_COLORS.rose,
+          }),
+        ),
+      );
+      return;
+    }
+
+    const expiryText =
+      res.purchase.expiresAt === null
+        ? '**Kalıcı**'
+        : `<t:${Math.floor(res.purchase.expiresAt / 1000)}:R>`;
+    await interaction.editReply(
+      v2Payload(
+        buildInfoCard({
+          title: '⏳ Kişisel Rol Süresi Uzatıldı!',
+          description: [
+            `<@&${res.roleId}> rolünün süresi ${expiryText} tarihine kadar uzatıldı!`,
+            `> 💎 **Kalan Bakiye:** \`${res.newBalance} ${ECONOMY_CONFIG.currencyName}\``,
+            `-# Renk, gradyan veya ikonu ücretsiz değiştirmek için \`/ozel-rol duzenle\` kullanabilirsin.`,
+          ].join('\n'),
+          color: UI_COLORS.emerald,
+        }),
+      ),
+    );
+    return;
+  }
+
+  await interaction.showModal(buildCustomRoleCreateModal());
+}
+
+export async function handleShopModal(interaction: ModalSubmitInteraction): Promise<boolean> {
+  if (interaction.customId !== 'magaza-custom-role:create') {
+    return false;
+  }
+  if (!interaction.inGuild() || !interaction.guild || !interaction.guildId) return true;
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const client = interaction.client as VisoClient;
+
+  const name = interaction.fields.getTextInputValue('role_name').trim();
+  const primaryRaw = interaction.fields.getTextInputValue('primary_color').trim();
+  const secondaryRaw = interaction.fields.getTextInputValue('secondary_color').trim();
+  const iconRaw = interaction.fields.getTextInputValue('icon_input').trim();
+
+  const primaryColor = parseHexColor(primaryRaw);
+  if (!primaryColor) {
+    await interaction.editReply(
+      v2Payload(
+        buildInfoCard({
+          title: '⚠️ Geçersiz Ana Renk',
+          description: 'Ana renk geçerli bir 6 haneli hex kodu olmalıdır (örn. `#FF2E93`).',
+          color: UI_COLORS.rose,
+        }),
+      ),
+    );
+    return true;
+  }
+
+  let secondaryColor: `#${string}` | null = null;
+  if (secondaryRaw.length > 0) {
+    secondaryColor = parseHexColor(secondaryRaw);
+    if (!secondaryColor) {
+      await interaction.editReply(
+        v2Payload(
+          buildInfoCard({
+            title: '⚠️ Geçersiz Gradyan Rengi',
+            description:
+              '2. gradyan rengi geçerli bir 6 haneli hex kodu olmalıdır (örn. `#6C5CE7`) veya boş bırakılmalıdır.',
+            color: UI_COLORS.rose,
+          }),
+        ),
+      );
+      return true;
+    }
+  }
+
+  let iconBuffer: Buffer | null = null;
+  let unicodeEmoji: string | null = null;
+  if (iconRaw.length > 0) {
+    if (iconRaw.startsWith('https://') || iconRaw.startsWith('http://')) {
+      const downloaded = await downloadRoleIconBuffer(iconRaw);
+      if (!downloaded.ok) {
+        await interaction.editReply(
+          v2Payload(
+            buildInfoCard({
+              title: '⚠️ İkon Hatası',
+              description: downloaded.message,
+              color: UI_COLORS.rose,
+            }),
+          ),
+        );
+        return true;
+      }
+      iconBuffer = downloaded.buffer;
+    } else {
+      unicodeEmoji = iconRaw;
+    }
+  }
+
+  const res = await client.shop.createOrExtendCustomRole({
+    guild: interaction.guild,
+    userId: interaction.user.id,
+    name,
+    primaryColor,
+    secondaryColor,
+    iconBuffer,
+    unicodeEmoji,
+  });
+
+  if (!res.ok) {
+    await interaction.editReply(
+      v2Payload(
+        buildInfoCard({
+          title: '❌ Özel Rol Oluşturulamadı',
+          description: res.message,
+          color: UI_COLORS.rose,
+        }),
+      ),
+    );
+    return true;
+  }
+
+  const expiryText =
+    res.purchase.expiresAt === null
+      ? '**Kalıcı**'
+      : `<t:${Math.floor(res.purchase.expiresAt / 1000)}:R>`;
+  const lines = [
+    `👑 <@&${res.roleId}> rolün başarıyla oluşturuldu ve hesabına eklendi!`,
+    `> 🎨 **Renk:** \`${primaryColor}\`${secondaryColor ? ` → \`${secondaryColor}\` *(Gradyan)*` : ''}`,
+    `> ⏳ **Süre:** ${expiryText}  •  💎 **Kalan Bakiye:** \`${res.newBalance} ${ECONOMY_CONFIG.currencyName}\``,
+  ];
+  if (res.warnings.length > 0) {
+    lines.push('', ...res.warnings.map((w) => `> ⚠️ ${w}`));
+  }
+  lines.push(
+    '',
+    '-# İstediğin zaman `/ozel-rol duzenle` ile adını, gradyanını veya dosya yükleyerek ikonunu ücretsiz değiştirebilirsin.',
+  );
+
+  await interaction.editReply(
+    v2Payload(
+      buildInfoCard({
+        title: '👑 Kişisel Özel Rolün Hazır!',
+        description: lines.join('\n'),
+        color: UI_COLORS.emerald,
+      }),
+    ),
+  );
   return true;
 }
 

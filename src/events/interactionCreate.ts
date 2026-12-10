@@ -11,11 +11,16 @@ import {
   handleRoomModal,
   handleRoomSelectMenu,
 } from '../handlers/roomInteractionHandler.js';
-import { handleShopButton, handleShopSelectMenu } from '../handlers/shopInteractionHandler.js';
+import {
+  handleShopButton,
+  handleShopModal,
+  handleShopSelectMenu,
+} from '../handlers/shopInteractionHandler.js';
 import type { LeaderboardCategory } from '../services/engagementService.js';
 import type { BotEvent } from '../types/command.js';
 import { buildQuickEventStartCard, buildQuickEventWinCard } from '../utils/eventUi.js';
 import { logger } from '../utils/logger.js';
+import { buildStarboardConfigCard } from '../utils/starboardUi.js';
 import {
   buildInfoCard,
   buildLeaderboardCard,
@@ -25,6 +30,7 @@ import {
   v2Payload,
 } from '../utils/ui.js';
 import { buildVoiceConfigCard } from '../utils/voiceUi.js';
+import { buildWeeklyConfigCard } from '../utils/weeklyUi.js';
 import { buildWelcomeConfigCard } from '../utils/welcomeUi.js';
 
 const DEFAULT_COOLDOWN_SECONDS = 3;
@@ -83,6 +89,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       return;
     }
 
+    void client.weekly.recordEventWin(interaction.guildId, interaction.user.id).catch(() => {});
     await interaction.update({
       components: [buildQuickEventStartCard(outcome.round, { disabledButtons: true })],
     });
@@ -150,7 +157,13 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     return;
   }
 
-  if (namespace === 'repayar' || namespace === 'sesayar' || namespace === 'hosgeldinayar') {
+  if (
+    namespace === 'repayar' ||
+    namespace === 'sesayar' ||
+    namespace === 'hosgeldinayar' ||
+    namespace === 'starboardayar' ||
+    namespace === 'haftalikayar'
+  ) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       const card = buildInfoCard({
         title: '🔒 Yetki Yetersiz',
@@ -190,6 +203,26 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
 
       await interaction.update({
         components: [buildWelcomeConfigCard(updated)],
+      });
+      return;
+    }
+
+    if (namespace === 'starboardayar') {
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        starboardEnabled: !current.starboardEnabled,
+      });
+      await interaction.update({
+        components: [buildStarboardConfigCard(updated)],
+      });
+      return;
+    }
+
+    if (namespace === 'haftalikayar') {
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        weeklyEnabled: !current.weeklyEnabled,
+      });
+      await interaction.update({
+        components: [buildWeeklyConfigCard(updated)],
       });
       return;
     }
@@ -264,6 +297,9 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
 
     if (interaction.isModalSubmit()) {
       try {
+        if (await handleShopModal(interaction)) {
+          return;
+        }
         await handleRoomModal(interaction);
       } catch (err) {
         logger.error({ err, customId: interaction.customId }, 'Error handling modal submission');

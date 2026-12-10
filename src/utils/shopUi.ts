@@ -106,7 +106,10 @@ export function buildShopCard(params: {
     }
   } else if (activeTab === 'perks') {
     const perkItems = items.filter(
-      (item) => item.category === 'special_role' || item.category === 'chat_perm',
+      (item) =>
+        item.category === 'special_role' ||
+        item.category === 'chat_perm' ||
+        item.category === 'custom_role',
     );
     const chatInfo = mainChatChannelId ? `<#${mainChatChannelId}>` : '`Ayarlanmamış`';
 
@@ -120,9 +123,13 @@ export function buildShopCard(params: {
                 : ` ⏳ <t:${Math.floor(ownedPurchase.expiresAt / 1000)}:R>`
               : '';
             const targetTag =
-              item.category === 'special_role' && item.roleId
-                ? `<@&${item.roleId}>`
-                : `Kanal: ${chatInfo}`;
+              item.category === 'custom_role'
+                ? ownedPurchase?.roleId
+                  ? `<@&${ownedPurchase.roleId}>`
+                  : '🌟 *Sadece Visored Star*'
+                : item.category === 'special_role' && item.roleId
+                  ? `<@&${item.roleId}>`
+                  : `Kanal: ${chatInfo}`;
             return `• ${item.emoji} **${item.name}** (${targetTag}) — \`${item.price} VP\` • \`${formatDurationBadge(item.durationDays)}\`${statusText}\n  -# ${item.description}`;
           })
         : ['Aktif özel rol veya sohbet yetkisi ürünü yok.'];
@@ -141,7 +148,11 @@ export function buildShopCard(params: {
           .setCustomId(`magaza-buy:item:${item.itemKey}`)
           .setLabel(`${item.name} (${item.price} VP)`)
           .setEmoji(item.emoji)
-          .setStyle(item.category === 'special_role' ? ButtonStyle.Success : ButtonStyle.Primary)
+          .setStyle(
+            item.category === 'special_role' || item.category === 'custom_role'
+              ? ButtonStyle.Success
+              : ButtonStyle.Primary,
+          )
           .setDisabled(isPermanentOwned || visoPoints < item.price);
       });
 
@@ -247,7 +258,10 @@ export function buildPublicShopShowcaseCard(
   guildIconUrl?: string,
 ): ContainerBuilder {
   const perkItems = items.filter(
-    (item) => item.category === 'special_role' || item.category === 'chat_perm',
+    (item) =>
+      item.category === 'special_role' ||
+      item.category === 'chat_perm' ||
+      item.category === 'custom_role',
   );
   const colorItems = items.filter((item) => item.category === 'color');
   const chatInfo = settings.mainChatChannelId
@@ -276,9 +290,11 @@ export function buildPublicShopShowcaseCard(
   if (perkItems.length > 0) {
     const perkLines = perkItems.map((item) => {
       const targetTag =
-        item.category === 'special_role' && item.roleId
-          ? `<@&${item.roleId}>`
-          : `Kanal: ${chatInfo}`;
+        item.category === 'custom_role'
+          ? '🌟 *Sadece Visored Star • Gradyan + İkon*'
+          : item.category === 'special_role' && item.roleId
+            ? `<@&${item.roleId}>`
+            : `Kanal: ${chatInfo}`;
       return `• ${item.emoji} **${item.name}** (${targetTag}) — \`${item.price} ${ECONOMY_CONFIG.currencyName}\` • \`${formatDurationBadge(item.durationDays)}\`\n  -# ${item.description}`;
     });
     container.addTextDisplayComponents(
@@ -292,7 +308,11 @@ export function buildPublicShopShowcaseCard(
         .setCustomId(`magaza-pub:buy:${item.itemKey}`)
         .setLabel(`${item.name} (${item.price} VP)`)
         .setEmoji(item.emoji)
-        .setStyle(item.category === 'special_role' ? ButtonStyle.Success : ButtonStyle.Primary),
+        .setStyle(
+          item.category === 'special_role' || item.category === 'custom_role'
+            ? ButtonStyle.Success
+            : ButtonStyle.Primary,
+        ),
     );
 
     container.addActionRowComponents(

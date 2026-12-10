@@ -95,6 +95,7 @@ export const repCommand: SlashCommand = {
     }
 
     await interaction.deferReply();
+    void client.weekly.recordRep(interaction.guildId, target.id).catch(() => {});
 
     const [recipientProfile, settings] = await Promise.all([
       client.engagement.getProfile(interaction.guildId, target.id),

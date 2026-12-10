@@ -8,6 +8,8 @@ export const KNOWN_GUILD_DEFAULTS = {
   visoredStarRoleId: '1579923682623758456',
 } as const;
 
+export const CUSTOM_ROLE_ITEM_KEY = 'custom_personal_role';
+
 const KNOWN_COLOR_ROLES: ReadonlyArray<{
   key: string;
   name: string;
@@ -110,6 +112,21 @@ const KNOWN_COLOR_ROLES: ReadonlyArray<{
 
 export function buildDefaultShopItems(guildId: string): ShopItem[] {
   const items: ShopItem[] = [
+    {
+      guildId,
+      itemKey: CUSTOM_ROLE_ITEM_KEY,
+      category: 'custom_role',
+      name: 'Kişisel Özel Rol',
+      description:
+        'Yalnızca Visored Star üyelerine özel! Kendi rol adını, düz/gradyan rengini ve rol ikonunu oluştur.',
+      emoji: '👑',
+      price: ECONOMY_CONFIG.shop.defaultCustomRolePrice,
+      durationDays: ECONOMY_CONFIG.shop.defaultCustomRoleDurationDays,
+      roleId: null,
+      permKey: null,
+      enabled: true,
+      sortOrder: 2,
+    },
     {
       guildId,
       itemKey: 'perm_attach_files',

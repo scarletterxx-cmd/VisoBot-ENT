@@ -12,8 +12,11 @@ import type {
   RepSource,
   ShopItem,
   SpendPointsResult,
+  StarboardEntry,
   UserProfile,
   UserPurchase,
+  WeeklyCategory,
+  WeeklyUserStats,
 } from './types.js';
 
 export interface BotRepository {
@@ -124,6 +127,27 @@ export interface BotRepository {
   createPurchase(purchase: Omit<UserPurchase, 'id'>): Promise<UserPurchase>;
   extendPurchase(id: string, expiresAt: number): Promise<void>;
   deactivatePurchase(id: string): Promise<void>;
+
+  // Starboard
+  getStarboardEntry(guildId: string, sourceMessageId: string): Promise<StarboardEntry | null>;
+  upsertStarboardEntry(entry: StarboardEntry): Promise<void>;
+  deleteStarboardEntry(guildId: string, sourceMessageId: string): Promise<void>;
+
+  // Weekly champions stats
+  incrementWeeklyStat(params: {
+    guildId: string;
+    weekKey: string;
+    userId: string;
+    field: WeeklyCategory;
+    delta: number;
+    timestamp: number;
+  }): Promise<void>;
+  getWeeklyTop(
+    guildId: string,
+    weekKey: string,
+    field: WeeklyCategory,
+    limit: number,
+  ): Promise<WeeklyUserStats[]>;
 
   close(): Promise<void>;
 }

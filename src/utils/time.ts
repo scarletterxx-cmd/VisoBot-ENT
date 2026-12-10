@@ -74,3 +74,46 @@ export function msUntilNextDay(timestampMs: number, timeZone: string): number {
 
   return Math.max(60_000, high - timestampMs);
 }
+
+/**
+ * Computes ISO-8601 week key (`YYYY-Www`) and local weekday/hour/minute in {@link timeZone}.
+ * `weekday`: 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
+ */
+export function getZonedWeekContext(
+  timestampMs: number,
+  timeZone: string,
+): { weekKey: string; weekday: number; hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(timestampMs));
+
+  const num = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const year = num('year');
+  const month = num('month');
+  const day = num('day');
+  const hour = num('hour');
+  const minute = num('minute');
+
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  const weekday = utcDate.getUTCDay(); // 0=Sun..6=Sat
+
+  // ISO week number calculation (Monday = 1..Sunday = 7)
+  const isoDay = weekday === 0 ? 7 : weekday;
+  const thursday = new Date(Date.UTC(year, month - 1, day + (4 - isoDay)));
+  const isoYear = thursday.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((thursday.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+
+  return {
+    weekKey: `${isoYear}-W${String(weekNo).padStart(2, '0')}`,
+    weekday,
+    hour,
+    minute,
+  };
+}

@@ -136,6 +136,21 @@ export const ECONOMY_CONFIG = {
     defaultAttachFilesPrice: 40,
     defaultExternalStickersPrice: 35,
     defaultPermDurationDays: 30,
+    defaultCustomRolePrice: 250,
+    defaultCustomRoleDurationDays: 30,
+    maxRoleIconBytes: 256 * 1024,
+  },
+  starboard: {
+    defaultThreshold: 5,
+    defaultEmoji: '⭐',
+    defaultRewardPoints: 5,
+  },
+  weeklyChampions: {
+    defaultRewardPoints: 25,
+    /** Sunday at 21:00 (Europe/Istanbul) for weekly champion summary. */
+    announceWeekday: 0,
+    announceHour: 21,
+    messageCountCooldownMs: 3_000,
   },
 } as const;
 

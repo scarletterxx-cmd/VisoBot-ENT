@@ -440,6 +440,19 @@ function formatTransactionReason(reason: string): string {
   if (reason === 'server_boost') {
     return 'Sunucu Boost Ödülü';
   }
+  if (reason === 'starboard') {
+    return 'Starboard (Efsane Anlar) Ödülü';
+  }
+  if (reason.startsWith('weekly_champion:')) {
+    const cat = reason.slice('weekly_champion:'.length);
+    const labelMap: Record<string, string> = {
+      messages: 'Haftanın Mesaj Şampiyonu',
+      voiceMinutes: 'Haftanın Ses Şampiyonu',
+      repCount: 'Haftanın Rep Şampiyonu',
+      eventWins: 'Haftanın Etkinlik Şampiyonu',
+    };
+    return labelMap[cat] ?? 'Haftanın Yıldızı Ödülü';
+  }
   if (reason.startsWith('shop_purchase:')) {
     return `Mağaza Alışverişi (${reason.slice('shop_purchase:'.length)})`;
   }

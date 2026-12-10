@@ -26,6 +26,10 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     const client = message.client as VisoClient;
     const settings = await client.engagement.getGuildSettings(message.guildId);
 
+    void client.weekly.recordMessage(message.guildId, message.author.id).catch((err: unknown) => {
+      logger.debug({ err, guildId: message.guildId }, 'Failed recording weekly message');
+    });
+
     // 1. Number Guess & Quick Event handling (when active in this channel)
     const guessOutcome = await client.numberGuess.handleGuess({
       guildId: message.guildId,
@@ -35,6 +39,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     });
 
     if (guessOutcome.type === 'won') {
+      void client.weekly.recordEventWin(message.guildId, message.author.id).catch(() => {});
       await message.react('🎉').catch(() => {});
       const winCard = buildNumberGuessWinCard({
         winnerId: message.author.id,
@@ -63,6 +68,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     });
 
     if (quickOutcome.type === 'won') {
+      void client.weekly.recordEventWin(message.guildId, message.author.id).catch(() => {});
       await message.react('🎉').catch(() => {});
       const winCard = buildQuickEventWinCard({
         eventType: quickOutcome.eventType,
@@ -186,6 +192,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     }
 
     await message.react(settings.repReactionEmoji).catch(() => {});
+    void client.weekly.recordRep(message.guildId, targetMessage.author.id).catch(() => {});
 
     const recipientProfile = await client.engagement.getProfile(
       message.guildId,

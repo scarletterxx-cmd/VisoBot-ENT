@@ -16,8 +16,11 @@ import type {
   ShopCategory,
   ShopItem,
   SpendPointsResult,
+  StarboardEntry,
   UserProfile,
   UserPurchase,
+  WeeklyCategory,
+  WeeklyUserStats,
 } from './types.js';
 
 interface UserRow {
@@ -81,6 +84,16 @@ interface GuildSettingsRow {
   boost_channel_id: string | null;
   boost_reward_points: number;
   boost_message: string | null;
+  starboard_enabled: number;
+  starboard_channel_id: string | null;
+  starboard_threshold: number;
+  starboard_emoji: string;
+  starboard_reward_points: number;
+  weekly_enabled: number;
+  weekly_channel_id: string | null;
+  weekly_role_id: string | null;
+  weekly_reward_points: number;
+  last_weekly_summary_week: string | null;
 }
 
 interface PrivateRoomRow {
@@ -239,6 +252,16 @@ export class SqliteRepository implements BotRepository {
       boostChannelId: row.boost_channel_id,
       boostRewardPoints: row.boost_reward_points,
       boostMessage: row.boost_message,
+      starboardEnabled: row.starboard_enabled === 1,
+      starboardChannelId: row.starboard_channel_id,
+      starboardThreshold: row.starboard_threshold,
+      starboardEmoji: row.starboard_emoji,
+      starboardRewardPoints: row.starboard_reward_points,
+      weeklyEnabled: row.weekly_enabled === 1,
+      weeklyChannelId: row.weekly_channel_id,
+      weeklyRoleId: row.weekly_role_id,
+      weeklyRewardPoints: row.weekly_reward_points,
+      lastWeeklySummaryWeek: row.last_weekly_summary_week,
     };
   }
 
@@ -322,9 +345,12 @@ export class SqliteRepository implements BotRepository {
            guess_reward_points, guess_interval_ms,
            main_chat_channel_id, shop_channel_id, shop_message_id,
            welcome_enabled, welcome_channel_id, welcome_message, welcome_auto_role_id,
-           boost_enabled, boost_channel_id, boost_reward_points, boost_message, updated_at
+           boost_enabled, boost_channel_id, boost_reward_points, boost_message,
+           starboard_enabled, starboard_channel_id, starboard_threshold, starboard_emoji, starboard_reward_points,
+           weekly_enabled, weekly_channel_id, weekly_role_id, weekly_reward_points, last_weekly_summary_week,
+           updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id) DO UPDATE SET
            rep_giver_cooldown_ms = excluded.rep_giver_cooldown_ms,
            rep_target_cooldown_ms = excluded.rep_target_cooldown_ms,
@@ -369,6 +395,16 @@ export class SqliteRepository implements BotRepository {
            boost_channel_id = excluded.boost_channel_id,
            boost_reward_points = excluded.boost_reward_points,
            boost_message = excluded.boost_message,
+           starboard_enabled = excluded.starboard_enabled,
+           starboard_channel_id = excluded.starboard_channel_id,
+           starboard_threshold = excluded.starboard_threshold,
+           starboard_emoji = excluded.starboard_emoji,
+           starboard_reward_points = excluded.starboard_reward_points,
+           weekly_enabled = excluded.weekly_enabled,
+           weekly_channel_id = excluded.weekly_channel_id,
+           weekly_role_id = excluded.weekly_role_id,
+           weekly_reward_points = excluded.weekly_reward_points,
+           last_weekly_summary_week = excluded.last_weekly_summary_week,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -416,6 +452,16 @@ export class SqliteRepository implements BotRepository {
         settings.boostChannelId,
         settings.boostRewardPoints,
         settings.boostMessage,
+        settings.starboardEnabled ? 1 : 0,
+        settings.starboardChannelId,
+        settings.starboardThreshold,
+        settings.starboardEmoji,
+        settings.starboardRewardPoints,
+        settings.weeklyEnabled ? 1 : 0,
+        settings.weeklyChannelId,
+        settings.weeklyRoleId,
+        settings.weeklyRewardPoints,
+        settings.lastWeeklySummaryWeek,
         updatedAt,
       );
     return Promise.resolve();
@@ -1158,6 +1204,149 @@ export class SqliteRepository implements BotRepository {
       this.db.prepare('UPDATE user_purchases SET active = 0 WHERE id = ?').run(numericId);
     }
     return Promise.resolve();
+  }
+
+  getStarboardEntry(guildId: string, sourceMessageId: string): Promise<StarboardEntry | null> {
+    const row = this.db
+      .prepare(
+        `SELECT guild_id, source_channel_id, source_message_id, starboard_message_id,
+                author_id, star_count, rewarded, created_at, updated_at
+         FROM starboard_entries
+         WHERE guild_id = ? AND source_message_id = ?`,
+      )
+      .get(guildId, sourceMessageId) as
+      | {
+          guild_id: string;
+          source_channel_id: string;
+          source_message_id: string;
+          starboard_message_id: string;
+          author_id: string;
+          star_count: number;
+          rewarded: number;
+          created_at: number;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+    return Promise.resolve({
+      guildId: row.guild_id,
+      sourceChannelId: row.source_channel_id,
+      sourceMessageId: row.source_message_id,
+      starboardMessageId: row.starboard_message_id,
+      authorId: row.author_id,
+      starCount: row.star_count,
+      rewarded: row.rewarded === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertStarboardEntry(entry: StarboardEntry): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO starboard_entries (
+           guild_id, source_channel_id, source_message_id, starboard_message_id,
+           author_id, star_count, rewarded, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, source_message_id) DO UPDATE SET
+           starboard_message_id = excluded.starboard_message_id,
+           star_count = excluded.star_count,
+           rewarded = excluded.rewarded,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        entry.guildId,
+        entry.sourceChannelId,
+        entry.sourceMessageId,
+        entry.starboardMessageId,
+        entry.authorId,
+        entry.starCount,
+        entry.rewarded ? 1 : 0,
+        entry.createdAt,
+        entry.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  deleteStarboardEntry(guildId: string, sourceMessageId: string): Promise<void> {
+    this.db
+      .prepare('DELETE FROM starboard_entries WHERE guild_id = ? AND source_message_id = ?')
+      .run(guildId, sourceMessageId);
+    return Promise.resolve();
+  }
+
+  incrementWeeklyStat(params: {
+    guildId: string;
+    weekKey: string;
+    userId: string;
+    field: WeeklyCategory;
+    delta: number;
+    timestamp: number;
+  }): Promise<void> {
+    const columnMap: Record<WeeklyCategory, string> = {
+      messages: 'messages',
+      voiceMinutes: 'voice_minutes',
+      repCount: 'rep_count',
+      eventWins: 'event_wins',
+    };
+    const col = columnMap[params.field];
+    this.db
+      .prepare(
+        `INSERT INTO weekly_stats (guild_id, week_key, user_id, ${col}, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, week_key, user_id) DO UPDATE SET
+           ${col} = weekly_stats.${col} + excluded.${col},
+           updated_at = excluded.updated_at`,
+      )
+      .run(params.guildId, params.weekKey, params.userId, params.delta, params.timestamp);
+    return Promise.resolve();
+  }
+
+  getWeeklyTop(
+    guildId: string,
+    weekKey: string,
+    field: WeeklyCategory,
+    limit: number,
+  ): Promise<WeeklyUserStats[]> {
+    const columnMap: Record<WeeklyCategory, string> = {
+      messages: 'messages',
+      voiceMinutes: 'voice_minutes',
+      repCount: 'rep_count',
+      eventWins: 'event_wins',
+    };
+    const col = columnMap[field];
+    const rows = this.db
+      .prepare(
+        `SELECT guild_id, week_key, user_id, messages, voice_minutes, rep_count, event_wins, updated_at
+         FROM weekly_stats
+         WHERE guild_id = ? AND week_key = ? AND ${col} > 0
+         ORDER BY ${col} DESC, updated_at ASC
+         LIMIT ?`,
+      )
+      .all(guildId, weekKey, limit) as unknown as Array<{
+      guild_id: string;
+      week_key: string;
+      user_id: string;
+      messages: number;
+      voice_minutes: number;
+      rep_count: number;
+      event_wins: number;
+      updated_at: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((r) => ({
+        guildId: r.guild_id,
+        weekKey: r.week_key,
+        userId: r.user_id,
+        messages: r.messages,
+        voiceMinutes: r.voice_minutes,
+        repCount: r.rep_count,
+        eventWins: r.event_wins,
+        updatedAt: r.updated_at,
+      })),
+    );
   }
 
   close(): Promise<void> {

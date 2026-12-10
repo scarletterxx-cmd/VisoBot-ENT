@@ -10,7 +10,9 @@ import { NumberGuessService } from '../src/services/numberGuessService.js';
 import { PrivateRoomService } from '../src/services/privateRoomService.js';
 import { QuickEventService } from '../src/services/quickEventService.js';
 import { ShopService } from '../src/services/shopService.js';
+import { StarboardService } from '../src/services/starboardService.js';
 import { VoiceActivityService } from '../src/services/voiceActivityService.js';
+import { WeeklyChampionsService } from '../src/services/weeklyChampionsService.js';
 
 describe('loadCommands', () => {
   it('discovers and registers all slash commands on VisoClient', async () => {
@@ -22,6 +24,8 @@ describe('loadCommands', () => {
     const quickEvents = new QuickEventService(engagement);
     const shop = new ShopService(repo, engagement);
     const voiceActivity = new VoiceActivityService(engagement);
+    const starboard = new StarboardService(repo, engagement);
+    const weekly = new WeeklyChampionsService(repo, engagement);
     const client = new VisoClient(
       { intents: [GatewayIntentBits.Guilds] },
       engagement,
@@ -31,11 +35,13 @@ describe('loadCommands', () => {
       shop,
       voiceActivity,
       quickEvents,
+      starboard,
+      weekly,
     );
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(17);
+    expect(commands.length).toBeGreaterThanOrEqual(21);
     for (const name of [
       'ping',
       'rep',
@@ -47,12 +53,16 @@ describe('loadCommands', () => {
       'ses-ayar',
       'rep-ayar',
       'hosgeldin-ayar',
+      'starboard-ayar',
+      'haftanin-yildizlari',
+      'haftalik-ayar',
       'oda',
       'oda-ayar',
       'etkinlik',
       'etkinlik-ayar',
       'magaza',
       'magaza-ayar',
+      'ozel-rol',
       'dev-test',
     ]) {
       expect(client.commands.has(name)).toBe(true);
@@ -67,6 +77,7 @@ describe('loadCommands', () => {
     quickEvents.dispose();
     shop.dispose();
     voiceActivity.dispose();
+    weekly.dispose();
     await client.destroy();
     await repo.close();
   });

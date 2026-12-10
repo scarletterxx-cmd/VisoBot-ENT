@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { GatewayIntentBits } from 'discord.js';
+import { GatewayIntentBits, Partials } from 'discord.js';
 import { VisoClient } from './client/VisoClient.js';
 import { env } from './config/env.js';
 import { createBotRepository } from './db/createRepository.js';
@@ -12,7 +12,9 @@ import { NumberGuessService } from './services/numberGuessService.js';
 import { PrivateRoomService } from './services/privateRoomService.js';
 import { QuickEventService } from './services/quickEventService.js';
 import { ShopService } from './services/shopService.js';
+import { StarboardService } from './services/starboardService.js';
 import { VoiceActivityService } from './services/voiceActivityService.js';
+import { WeeklyChampionsService } from './services/weeklyChampionsService.js';
 import { logger } from './utils/logger.js';
 
 let activeClient: VisoClient | null = null;
@@ -32,6 +34,7 @@ async function shutdown(signal: string): Promise<void> {
     activeClient.quickEvents.dispose();
     activeClient.shop.dispose();
     activeClient.voiceActivity.dispose();
+    activeClient.weekly.dispose();
     await activeClient.destroy();
   }
 
@@ -72,7 +75,14 @@ async function bootstrap(): Promise<void> {
   const numberGuess = new NumberGuessService(engagement);
   const quickEvents = new QuickEventService(engagement);
   const shop = new ShopService(repository, engagement);
-  const voiceActivity = new VoiceActivityService(engagement, { timeZone: env.BOT_TIMEZONE });
+  const starboard = new StarboardService(repository, engagement);
+  const weekly = new WeeklyChampionsService(repository, engagement, {
+    timeZone: env.BOT_TIMEZONE,
+  });
+  const voiceActivity = new VoiceActivityService(engagement, {
+    timeZone: env.BOT_TIMEZONE,
+    onVoiceMinute: (guildId, userId, minutes) => weekly.recordVoiceMinute(guildId, userId, minutes),
+  });
 
   const client = new VisoClient(
     {
@@ -80,9 +90,11 @@ async function bootstrap(): Promise<void> {
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.GuildMessageReactions,
         GatewayIntentBits.GuildVoiceStates,
         GatewayIntentBits.MessageContent,
       ],
+      partials: [Partials.Message, Partials.Reaction, Partials.Channel],
     },
     engagement,
     happyHour,
@@ -91,6 +103,8 @@ async function bootstrap(): Promise<void> {
     shop,
     voiceActivity,
     quickEvents,
+    starboard,
+    weekly,
   );
   activeClient = client;
 

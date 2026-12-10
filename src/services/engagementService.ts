@@ -86,6 +86,16 @@ export class EngagementService {
       boostChannelId: null,
       boostRewardPoints: ECONOMY_CONFIG.welcome.defaultBoostRewardPoints,
       boostMessage: null,
+      starboardEnabled: true,
+      starboardChannelId: null,
+      starboardThreshold: ECONOMY_CONFIG.starboard.defaultThreshold,
+      starboardEmoji: ECONOMY_CONFIG.starboard.defaultEmoji,
+      starboardRewardPoints: ECONOMY_CONFIG.starboard.defaultRewardPoints,
+      weeklyEnabled: true,
+      weeklyChannelId: null,
+      weeklyRoleId: null,
+      weeklyRewardPoints: ECONOMY_CONFIG.weeklyChampions.defaultRewardPoints,
+      lastWeeklySummaryWeek: null,
     };
   }
 
@@ -167,6 +177,23 @@ export class EngagementService {
         patch.boostChannelId === undefined ? current.boostChannelId : patch.boostChannelId,
       boostRewardPoints: patch.boostRewardPoints ?? current.boostRewardPoints,
       boostMessage: patch.boostMessage === undefined ? current.boostMessage : patch.boostMessage,
+      starboardEnabled: patch.starboardEnabled ?? current.starboardEnabled,
+      starboardChannelId:
+        patch.starboardChannelId === undefined
+          ? current.starboardChannelId
+          : patch.starboardChannelId,
+      starboardThreshold: patch.starboardThreshold ?? current.starboardThreshold,
+      starboardEmoji: patch.starboardEmoji ?? current.starboardEmoji,
+      starboardRewardPoints: patch.starboardRewardPoints ?? current.starboardRewardPoints,
+      weeklyEnabled: patch.weeklyEnabled ?? current.weeklyEnabled,
+      weeklyChannelId:
+        patch.weeklyChannelId === undefined ? current.weeklyChannelId : patch.weeklyChannelId,
+      weeklyRoleId: patch.weeklyRoleId === undefined ? current.weeklyRoleId : patch.weeklyRoleId,
+      weeklyRewardPoints: patch.weeklyRewardPoints ?? current.weeklyRewardPoints,
+      lastWeeklySummaryWeek:
+        patch.lastWeeklySummaryWeek === undefined
+          ? current.lastWeeklySummaryWeek
+          : patch.lastWeeklySummaryWeek,
     };
 
     await this.repo.upsertGuildSettings(next, this.now());

@@ -4,8 +4,12 @@ import {
   type Guild,
   type GuildTextBasedChannel,
   type PermissionOverwriteOptions,
+  type Role,
+  type RoleCreateOptions,
+  type RoleEditOptions,
 } from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
+import { CUSTOM_ROLE_ITEM_KEY, KNOWN_GUILD_DEFAULTS } from '../config/shopCatalog.js';
 import type { BotRepository } from '../db/repository.js';
 import type { ChatPermKey, ShopCategory, ShopItem, UserPurchase } from '../db/types.js';
 import { logger } from '../utils/logger.js';
@@ -15,6 +19,88 @@ export type { ChatPermKey, ShopCategory, ShopItem, UserPurchase };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_TIMEOUT_MS = 2_000_000_000;
+const HEX_COLOR_RE = /^#?([0-9a-fA-F]{6})$/;
+
+export function parseHexColor(input: string): `#${string}` | null {
+  const match = HEX_COLOR_RE.exec(input.trim());
+  if (!match?.[1]) return null;
+  return `#${match[1].toUpperCase()}`;
+}
+
+export async function downloadRoleIconBuffer(
+  url: string,
+): Promise<{ ok: true; buffer: Buffer } | { ok: false; message: string }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return { ok: false, message: 'Geçersiz ikon URL adresi.' };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, message: 'İkon bağlantısı `https://` ile başlamalıdır.' };
+  }
+
+  try {
+    const response = await fetch(parsed.toString(), { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+      return { ok: false, message: `İkon indirilemedi (HTTP ${response.status}).` };
+    }
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    const pathLower = parsed.pathname.toLowerCase();
+    const isPngOrJpg =
+      contentType.startsWith('image/png') ||
+      contentType.startsWith('image/jpeg') ||
+      contentType.startsWith('image/jpg') ||
+      /\.(png|jpe?g)$/.test(pathLower);
+
+    if (!isPngOrJpg) {
+      return {
+        ok: false,
+        message: 'Discord rol ikonları yalnızca **PNG veya JPG** formatını destekler.',
+      };
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength === 0 || buffer.byteLength > ECONOMY_CONFIG.shop.maxRoleIconBytes) {
+      return {
+        ok: false,
+        message: 'Discord rol ikonu en fazla **256 KB** boyutunda olabilir.',
+      };
+    }
+
+    return { ok: true, buffer };
+  } catch {
+    return { ok: false, message: 'İkon görseli indirilirken bir hata oluştu.' };
+  }
+}
+
+export type CustomRoleOutcome =
+  | {
+      ok: true;
+      roleId: string;
+      roleName: string;
+      purchase: UserPurchase;
+      extended: boolean;
+      newBalance: number;
+      warnings: string[];
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+export type CustomRoleEditOutcome =
+  | {
+      ok: true;
+      roleId: string;
+      roleName: string;
+      warnings: string[];
+    }
+  | {
+      ok: false;
+      message: string;
+    };
 
 export type PurchaseResult =
   | {
@@ -154,7 +240,14 @@ export class ShopService {
       const guild = await this.client.guilds.fetch(purchase.guildId).catch(() => null);
       if (!guild) return;
 
-      if (
+      if (purchase.category === 'custom_role' && purchase.roleId) {
+        const customRole = await guild.roles.fetch(purchase.roleId).catch(() => null);
+        if (customRole) {
+          await customRole.delete('Kişisel özel rol süresi doldu').catch((err: unknown) => {
+            logger.warn({ err, roleId: purchase.roleId }, 'Failed deleting expired custom role');
+          });
+        }
+      } else if (
         (purchase.category === 'color' || purchase.category === 'special_role') &&
         purchase.roleId
       ) {
@@ -402,6 +495,475 @@ export class ShopService {
     }
 
     return { ok: true, message: 'Aktif renk rolün başarıyla çıkarıldı.' };
+  }
+
+  async resolveVisoredStarRoleId(guildId: string): Promise<string | null> {
+    const item = await this.getItem(guildId, 'role_visored_star');
+    if (item?.roleId) return item.roleId;
+    if (guildId === KNOWN_GUILD_DEFAULTS.guildId) {
+      return KNOWN_GUILD_DEFAULTS.visoredStarRoleId;
+    }
+    return null;
+  }
+
+  async checkVisoredStarEligibility(
+    guild: Guild,
+    userId: string,
+  ): Promise<{ ok: true; starRoleId: string } | { ok: false; message: string }> {
+    const starRoleId = await this.resolveVisoredStarRoleId(guild.id);
+    if (!starRoleId) {
+      return {
+        ok: false,
+        message: 'Bu sunucuda **Visored Star** rolü henüz mağazada tanımlanmamış.',
+      };
+    }
+
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member || !member.roles.cache.has(starRoleId)) {
+      return {
+        ok: false,
+        message: `Bu özellik yalnızca <@&${starRoleId}> (**Visored Star**) rolüne sahip üyelere özeldir! Önce mağazadan Visored Star almalısın.`,
+      };
+    }
+
+    return { ok: true, starRoleId };
+  }
+
+  private async createRoleWithFallbacks(
+    guild: Guild,
+    params: {
+      name: string;
+      primaryColor: `#${string}`;
+      secondaryColor?: `#${string}` | null;
+      iconBuffer?: Buffer | null;
+      unicodeEmoji?: string | null;
+      reason: string;
+    },
+  ): Promise<{ role: Role; warnings: string[] }> {
+    const warnings: string[] = [];
+    let useGradient = Boolean(params.secondaryColor);
+    let useIcon = Boolean(params.iconBuffer || params.unicodeEmoji);
+
+    const buildOpts = (): RoleCreateOptions => ({
+      name: params.name,
+      colors:
+        useGradient && params.secondaryColor
+          ? { primaryColor: params.primaryColor, secondaryColor: params.secondaryColor }
+          : { primaryColor: params.primaryColor },
+      permissions: [],
+      mentionable: false,
+      ...(useIcon && params.iconBuffer ? { icon: params.iconBuffer } : {}),
+      ...(useIcon && !params.iconBuffer && params.unicodeEmoji
+        ? { unicodeEmoji: params.unicodeEmoji }
+        : {}),
+      reason: params.reason,
+    });
+
+    try {
+      const role = await guild.roles.create(buildOpts());
+      return { role, warnings };
+    } catch (firstErr) {
+      if (useGradient) {
+        useGradient = false;
+        try {
+          const role = await guild.roles.create(buildOpts());
+          warnings.push(
+            'Sunucuda Gradyan Rol (Enhanced Role Styles) özelliği aktif olmadığı için rol düz ana renkle oluşturuldu.',
+          );
+          return { role, warnings };
+        } catch {
+          // Continue to icon fallback
+        }
+      }
+
+      if (useIcon) {
+        useIcon = false;
+        const retryWithGradient = Boolean(params.secondaryColor);
+        if (retryWithGradient) {
+          useGradient = true;
+          try {
+            const role = await guild.roles.create(buildOpts());
+            warnings.push(
+              'Sunucuda Rol İkonu (Boost Seviye 2+) özelliği aktif olmadığı veya ikon kabul edilmediği için ikon eklenemedi.',
+            );
+            return { role, warnings };
+          } catch {
+            useGradient = false;
+          }
+        }
+
+        const role = await guild.roles.create(buildOpts());
+        if (params.secondaryColor) {
+          warnings.push(
+            'Sunucuda Gradyan Rol özelliği aktif olmadığı için düz ana renk uygulandı.',
+          );
+        }
+        warnings.push(
+          'Sunucuda Rol İkonu (Boost Seviye 2+) özelliği aktif olmadığı veya ikon geçersiz olduğu için ikon eklenemedi.',
+        );
+        return { role, warnings };
+      }
+
+      throw firstErr;
+    }
+  }
+
+  private async editRoleWithFallbacks(
+    role: Role,
+    params: {
+      name?: string;
+      primaryColor?: `#${string}`;
+      secondaryColor?: `#${string}` | null;
+      clearGradient?: boolean;
+      iconBuffer?: Buffer | null;
+      unicodeEmoji?: string | null;
+      clearIcon?: boolean;
+      reason: string;
+    },
+  ): Promise<{ role: Role; warnings: string[] }> {
+    const warnings: string[] = [];
+    const currentPrimary: `#${string}` = `#${role.colors.primaryColor.toString(16).padStart(6, '0').toUpperCase()}`;
+    const resolvedPrimary = params.primaryColor ?? currentPrimary;
+    const requestedSecondary: `#${string}` | null = params.clearGradient
+      ? null
+      : params.secondaryColor !== undefined
+        ? params.secondaryColor
+        : role.colors.secondaryColor !== null
+          ? `#${role.colors.secondaryColor.toString(16).padStart(6, '0').toUpperCase()}`
+          : null;
+
+    let applyGradient = requestedSecondary !== null;
+    let applyIcon = Boolean(params.iconBuffer || params.unicodeEmoji);
+
+    const buildOpts = (): RoleEditOptions => {
+      const opts: RoleEditOptions = { reason: params.reason };
+      if (params.name) opts.name = params.name;
+      if (
+        params.primaryColor !== undefined ||
+        params.secondaryColor !== undefined ||
+        params.clearGradient
+      ) {
+        opts.colors =
+          applyGradient && requestedSecondary
+            ? { primaryColor: resolvedPrimary, secondaryColor: requestedSecondary }
+            : { primaryColor: resolvedPrimary, secondaryColor: null };
+      }
+      if (params.clearIcon) {
+        opts.icon = null;
+        opts.unicodeEmoji = null;
+      } else if (applyIcon && params.iconBuffer) {
+        opts.icon = params.iconBuffer;
+        opts.unicodeEmoji = null;
+      } else if (applyIcon && params.unicodeEmoji) {
+        opts.unicodeEmoji = params.unicodeEmoji;
+        opts.icon = null;
+      }
+      return opts;
+    };
+
+    try {
+      const updated = await role.edit(buildOpts());
+      return { role: updated, warnings };
+    } catch (firstErr) {
+      if (applyGradient) {
+        applyGradient = false;
+        try {
+          const updated = await role.edit(buildOpts());
+          warnings.push(
+            'Sunucuda Gradyan Rol (Enhanced Role Styles) özelliği aktif olmadığı için düz ana renk uygulandı.',
+          );
+          return { role: updated, warnings };
+        } catch {
+          // Continue to icon fallback
+        }
+      }
+
+      if (applyIcon) {
+        applyIcon = false;
+        if (requestedSecondary !== null) {
+          applyGradient = true;
+          try {
+            const updated = await role.edit(buildOpts());
+            warnings.push(
+              'Sunucuda Rol İkonu (Boost Seviye 2+) özelliği aktif olmadığı veya ikon kabul edilmediği için ikon değiştirilemedi.',
+            );
+            return { role: updated, warnings };
+          } catch {
+            applyGradient = false;
+          }
+        }
+
+        const updated = await role.edit(buildOpts());
+        if (requestedSecondary !== null) {
+          warnings.push(
+            'Sunucuda Gradyan Rol özelliği aktif olmadığı için düz ana renk uygulandı.',
+          );
+        }
+        warnings.push(
+          'Sunucuda Rol İkonu (Boost Seviye 2+) özelliği aktif olmadığı veya ikon geçersiz olduğu için ikon değiştirilemedi.',
+        );
+        return { role: updated, warnings };
+      }
+
+      throw firstErr;
+    }
+  }
+
+  async createOrExtendCustomRole(params: {
+    guild: Guild;
+    userId: string;
+    name?: string;
+    primaryColor?: `#${string}`;
+    secondaryColor?: `#${string}` | null;
+    iconBuffer?: Buffer | null;
+    unicodeEmoji?: string | null;
+  }): Promise<CustomRoleOutcome> {
+    const { guild, userId } = params;
+    const item = await this.getItem(guild.id, CUSTOM_ROLE_ITEM_KEY);
+    if (!item || !item.enabled) {
+      return { ok: false, message: 'Kişisel Özel Rol ürünü şu anda mağazada aktif değil.' };
+    }
+
+    const me = guild.members.me;
+    if (!me || !me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+      return {
+        ok: false,
+        message: 'Botun özel rol oluşturabilmesi için **Rolleri Yönet** yetkisine ihtiyacı var.',
+      };
+    }
+
+    const eligibility = await this.checkVisoredStarEligibility(guild, userId);
+    if (!eligibility.ok) {
+      return eligibility;
+    }
+
+    const existingPurchase = await this.getActivePurchaseByItem(
+      guild.id,
+      userId,
+      CUSTOM_ROLE_ITEM_KEY,
+    );
+    const existingRole = existingPurchase?.roleId
+      ? await guild.roles.fetch(existingPurchase.roleId).catch(() => null)
+      : null;
+
+    if (existingPurchase && existingRole) {
+      if (item.durationDays === null) {
+        return {
+          ok: false,
+          message: `Zaten kalıcı bir kişisel özel rolün var (<@&${existingRole.id}>). Düzenlemek için \`/ozel-rol duzenle\` kullanabilirsin.`,
+        };
+      }
+
+      const spend = await this.engagement.spendVisoPoints(
+        guild.id,
+        userId,
+        item.price,
+        `shop_purchase:${item.name}`,
+      );
+      if (!spend.ok) {
+        return {
+          ok: false,
+          message: `Süreyi uzatmak için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
+        };
+      }
+
+      const nowMs = this.now();
+      const baseMs = Math.max(nowMs, existingPurchase.expiresAt ?? nowMs);
+      const nextExpiresAt = baseMs + item.durationDays * DAY_MS;
+      await this.repo.extendPurchase(existingPurchase.id, nextExpiresAt);
+      const updatedPurchase: UserPurchase = { ...existingPurchase, expiresAt: nextExpiresAt };
+      this.scheduleExpiryTimer(updatedPurchase);
+
+      return {
+        ok: true,
+        roleId: existingRole.id,
+        roleName: existingRole.name,
+        purchase: updatedPurchase,
+        extended: true,
+        newBalance: spend.newBalance,
+        warnings: [],
+      };
+    }
+
+    if (existingPurchase && !existingRole) {
+      await this.deactivatePurchase(existingPurchase.id);
+    }
+
+    const trimmedName = params.name?.trim();
+    if (!trimmedName || trimmedName.length > 50) {
+      return { ok: false, message: 'Rol adı 1 ile 50 karakter arasında olmalıdır.' };
+    }
+    if (!params.primaryColor) {
+      return { ok: false, message: 'Geçerli bir ana renk hex kodu (örn. `#FF2E93`) girmelisin.' };
+    }
+
+    const spend = await this.engagement.spendVisoPoints(
+      guild.id,
+      userId,
+      item.price,
+      `shop_purchase:${item.name}`,
+    );
+    if (!spend.ok) {
+      return {
+        ok: false,
+        message: `**${item.emoji} ${item.name}** için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Mevcut bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
+      };
+    }
+
+    let createdRole: Role;
+    let warnings: string[];
+
+    try {
+      const res = await this.createRoleWithFallbacks(guild, {
+        name: trimmedName,
+        primaryColor: params.primaryColor,
+        secondaryColor: params.secondaryColor ?? null,
+        iconBuffer: params.iconBuffer ?? null,
+        unicodeEmoji: params.unicodeEmoji ?? null,
+        reason: `Visored Star kişisel özel rol: ${userId}`,
+      });
+      createdRole = res.role;
+      warnings = res.warnings;
+
+      // Position above Visored Star so the custom color/gradient & icon show on the member's name
+      const starRole = await guild.roles.fetch(eligibility.starRoleId).catch(() => null);
+      if (starRole && me.roles.highest.position > starRole.position + 1) {
+        await createdRole.setPosition(starRole.position + 1).catch(() => {});
+      }
+
+      const member = await guild.members.fetch(userId);
+      await member.roles.add(createdRole.id, 'Mağaza kişisel özel rol oluşturma');
+    } catch (err) {
+      logger.error({ err, guildId: guild.id, userId }, 'Failed creating custom role on Discord');
+      await this.engagement.refundVisoPoints(
+        guild.id,
+        userId,
+        item.price,
+        `shop_refund:${item.name}`,
+      );
+      return {
+        ok: false,
+        message:
+          'Özel rol Discord üzerinde oluşturulurken bir hata oluştu; VisoPuan bakiyen iade edildi.',
+      };
+    }
+
+    const nowMs = this.now();
+    const expiresAt = item.durationDays !== null ? nowMs + item.durationDays * DAY_MS : null;
+    const purchase = await this.repo.createPurchase({
+      guildId: guild.id,
+      userId,
+      itemKey: item.itemKey,
+      category: 'custom_role',
+      roleId: createdRole.id,
+      channelId: null,
+      permKey: null,
+      expiresAt,
+      active: true,
+      createdAt: nowMs,
+    });
+    this.scheduleExpiryTimer(purchase);
+
+    return {
+      ok: true,
+      roleId: createdRole.id,
+      roleName: createdRole.name,
+      purchase,
+      extended: false,
+      newBalance: spend.newBalance,
+      warnings,
+    };
+  }
+
+  async editCustomRole(params: {
+    guild: Guild;
+    userId: string;
+    name?: string;
+    primaryColor?: `#${string}`;
+    secondaryColor?: `#${string}` | null;
+    clearGradient?: boolean;
+    iconBuffer?: Buffer | null;
+    unicodeEmoji?: string | null;
+    clearIcon?: boolean;
+  }): Promise<CustomRoleEditOutcome> {
+    const { guild, userId } = params;
+    const eligibility = await this.checkVisoredStarEligibility(guild, userId);
+    if (!eligibility.ok) {
+      return eligibility;
+    }
+
+    const purchase = await this.getActivePurchaseByItem(guild.id, userId, CUSTOM_ROLE_ITEM_KEY);
+    if (!purchase || !purchase.roleId) {
+      return {
+        ok: false,
+        message:
+          'Aktif bir kişisel özel rolün bulunmuyor. Önce `#mağaza` üzerinden veya `/ozel-rol olustur` ile satın almalısın.',
+      };
+    }
+
+    const role = await guild.roles.fetch(purchase.roleId).catch(() => null);
+    if (!role) {
+      await this.deactivatePurchase(purchase.id);
+      return {
+        ok: false,
+        message: 'Özel rolün sunucuda bulunamadı veya silinmiş. Yeniden oluşturabilirsin.',
+      };
+    }
+
+    if (
+      params.name !== undefined &&
+      (params.name.trim().length === 0 || params.name.trim().length > 50)
+    ) {
+      return { ok: false, message: 'Rol adı 1 ile 50 karakter arasında olmalıdır.' };
+    }
+
+    try {
+      const { role: updated, warnings } = await this.editRoleWithFallbacks(role, {
+        ...(params.name !== undefined ? { name: params.name.trim() } : {}),
+        ...(params.primaryColor !== undefined ? { primaryColor: params.primaryColor } : {}),
+        ...(params.secondaryColor !== undefined ? { secondaryColor: params.secondaryColor } : {}),
+        ...(params.clearGradient !== undefined ? { clearGradient: params.clearGradient } : {}),
+        ...(params.iconBuffer !== undefined ? { iconBuffer: params.iconBuffer } : {}),
+        ...(params.unicodeEmoji !== undefined ? { unicodeEmoji: params.unicodeEmoji } : {}),
+        ...(params.clearIcon !== undefined ? { clearIcon: params.clearIcon } : {}),
+        reason: `Kişisel özel rol düzenleme: ${userId}`,
+      });
+
+      return {
+        ok: true,
+        roleId: updated.id,
+        roleName: updated.name,
+        warnings,
+      };
+    } catch (err) {
+      logger.warn(
+        { err, guildId: guild.id, userId, roleId: role.id },
+        'Failed editing custom role',
+      );
+      return {
+        ok: false,
+        message: 'Özel rol güncellenirken bir hata oluştu; botun rol hiyerarşisini kontrol et.',
+      };
+    }
+  }
+
+  async deleteCustomRole(guild: Guild, userId: string): Promise<{ ok: boolean; message: string }> {
+    const purchase = await this.getActivePurchaseByItem(guild.id, userId, CUSTOM_ROLE_ITEM_KEY);
+    if (!purchase) {
+      return { ok: false, message: 'Aktif bir kişisel özel rolün bulunmuyor.' };
+    }
+
+    if (purchase.roleId) {
+      const role = await guild.roles.fetch(purchase.roleId).catch(() => null);
+      if (role) {
+        await role.delete('Kullanıcı kişisel özel rolünü sildi').catch((err: unknown) => {
+          logger.warn({ err, roleId: purchase.roleId }, 'Failed deleting custom role');
+        });
+      }
+    }
+
+    await this.deactivatePurchase(purchase.id);
+    return { ok: true, message: 'Kişisel özel rolün sunucudan kaldırıldı.' };
   }
 
   dispose(): void {

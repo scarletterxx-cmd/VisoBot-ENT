@@ -96,6 +96,16 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   boost_channel_id TEXT,
   boost_reward_points INTEGER NOT NULL DEFAULT 50,
   boost_message TEXT,
+  starboard_enabled INTEGER NOT NULL DEFAULT 1,
+  starboard_channel_id TEXT,
+  starboard_threshold INTEGER NOT NULL DEFAULT 5,
+  starboard_emoji TEXT NOT NULL DEFAULT '⭐',
+  starboard_reward_points INTEGER NOT NULL DEFAULT 5,
+  weekly_enabled INTEGER NOT NULL DEFAULT 1,
+  weekly_channel_id TEXT,
+  weekly_role_id TEXT,
+  weekly_reward_points INTEGER NOT NULL DEFAULT 25,
+  last_weekly_summary_week TEXT,
   updated_at INTEGER NOT NULL
 );
 
@@ -154,6 +164,34 @@ CREATE TABLE IF NOT EXISTS private_rooms (
 
 CREATE INDEX IF NOT EXISTS idx_private_rooms_guild_expiry
   ON private_rooms (guild_id, expires_at ASC);
+
+CREATE TABLE IF NOT EXISTS starboard_entries (
+  guild_id TEXT NOT NULL,
+  source_channel_id TEXT NOT NULL,
+  source_message_id TEXT NOT NULL,
+  starboard_message_id TEXT NOT NULL,
+  author_id TEXT NOT NULL,
+  star_count INTEGER NOT NULL DEFAULT 0,
+  rewarded INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, source_message_id)
+);
+
+CREATE TABLE IF NOT EXISTS weekly_stats (
+  guild_id TEXT NOT NULL,
+  week_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  messages INTEGER NOT NULL DEFAULT 0,
+  voice_minutes INTEGER NOT NULL DEFAULT 0,
+  rep_count INTEGER NOT NULL DEFAULT 0,
+  event_wins INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, week_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_weekly_stats_week
+  ON weekly_stats (guild_id, week_key);
 `;
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
@@ -242,6 +280,16 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'guild_settings', 'boost_channel_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'boost_reward_points', 'INTEGER NOT NULL DEFAULT 50');
   ensureColumn(db, 'guild_settings', 'boost_message', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'starboard_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'starboard_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'starboard_threshold', 'INTEGER NOT NULL DEFAULT 5');
+  ensureColumn(db, 'guild_settings', 'starboard_emoji', "TEXT NOT NULL DEFAULT '⭐'");
+  ensureColumn(db, 'guild_settings', 'starboard_reward_points', 'INTEGER NOT NULL DEFAULT 5');
+  ensureColumn(db, 'guild_settings', 'weekly_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'weekly_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'weekly_role_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'weekly_reward_points', 'INTEGER NOT NULL DEFAULT 25');
+  ensureColumn(db, 'guild_settings', 'last_weekly_summary_week', 'TEXT');
 
   return db;
 }

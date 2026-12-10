@@ -14,8 +14,11 @@ import type {
   RepSource,
   ShopItem,
   SpendPointsResult,
+  StarboardEntry,
   UserProfile,
   UserPurchase,
+  WeeklyCategory,
+  WeeklyUserStats,
 } from './types.js';
 
 interface UserDoc extends UserProfile {
@@ -51,6 +54,8 @@ export class MongoRepository implements BotRepository {
   private readonly privateRooms: Collection<PrivateRoom>;
   private readonly shopItems: Collection<ShopItem>;
   private readonly userPurchases: Collection<UserPurchaseDoc>;
+  private readonly starboardEntries: Collection<StarboardEntry>;
+  private readonly weeklyStats: Collection<WeeklyUserStats>;
 
   private constructor(client: MongoClient, dbName: string) {
     this.client = client;
@@ -62,6 +67,8 @@ export class MongoRepository implements BotRepository {
     this.privateRooms = this.db.collection<PrivateRoom>('private_rooms');
     this.shopItems = this.db.collection<ShopItem>('shop_items');
     this.userPurchases = this.db.collection<UserPurchaseDoc>('user_purchases');
+    this.starboardEntries = this.db.collection<StarboardEntry>('starboard_entries');
+    this.weeklyStats = this.db.collection<WeeklyUserStats>('weekly_stats');
   }
 
   static async connect(uri: string, dbName: string): Promise<MongoRepository> {
@@ -85,6 +92,9 @@ export class MongoRepository implements BotRepository {
       this.shopItems.createIndex({ guildId: 1, itemKey: 1 }, { unique: true }),
       this.userPurchases.createIndex({ guildId: 1, userId: 1, active: 1 }),
       this.userPurchases.createIndex({ active: 1, expiresAt: 1 }),
+      this.starboardEntries.createIndex({ guildId: 1, sourceMessageId: 1 }, { unique: true }),
+      this.weeklyStats.createIndex({ guildId: 1, weekKey: 1, userId: 1 }, { unique: true }),
+      this.weeklyStats.createIndex({ guildId: 1, weekKey: 1 }),
     ]);
   }
 
@@ -741,6 +751,84 @@ export class MongoRepository implements BotRepository {
   async deactivatePurchase(id: string): Promise<void> {
     if (!ObjectId.isValid(id)) return;
     await this.userPurchases.updateOne({ _id: new ObjectId(id) }, { $set: { active: false } });
+  }
+
+  async getStarboardEntry(
+    guildId: string,
+    sourceMessageId: string,
+  ): Promise<StarboardEntry | null> {
+    const doc = await this.starboardEntries.findOne(
+      { guildId, sourceMessageId },
+      { projection: { _id: 0 } },
+    );
+    return doc ?? null;
+  }
+
+  async upsertStarboardEntry(entry: StarboardEntry): Promise<void> {
+    await this.starboardEntries.updateOne(
+      { guildId: entry.guildId, sourceMessageId: entry.sourceMessageId },
+      { $set: { ...entry } },
+      { upsert: true },
+    );
+  }
+
+  async deleteStarboardEntry(guildId: string, sourceMessageId: string): Promise<void> {
+    await this.starboardEntries.deleteOne({ guildId, sourceMessageId });
+  }
+
+  async incrementWeeklyStat(params: {
+    guildId: string;
+    weekKey: string;
+    userId: string;
+    field: WeeklyCategory;
+    delta: number;
+    timestamp: number;
+  }): Promise<void> {
+    const { guildId, weekKey, userId, field, delta, timestamp } = params;
+    const baseInsert: Record<string, number | string> = {
+      guildId,
+      weekKey,
+      userId,
+      messages: 0,
+      voiceMinutes: 0,
+      repCount: 0,
+      eventWins: 0,
+    };
+    delete baseInsert[field];
+
+    await this.weeklyStats.updateOne(
+      { guildId, weekKey, userId },
+      {
+        $setOnInsert: baseInsert,
+        $inc: { [field]: delta },
+        $set: { updatedAt: timestamp },
+      },
+      { upsert: true },
+    );
+  }
+
+  async getWeeklyTop(
+    guildId: string,
+    weekKey: string,
+    field: WeeklyCategory,
+    limit: number,
+  ): Promise<WeeklyUserStats[]> {
+    const docs = await this.weeklyStats
+      .find({ guildId, weekKey, [field]: { $gt: 0 } }, { projection: { _id: 0 } })
+      .sort({ [field]: -1, updatedAt: 1 })
+      .limit(limit)
+      .toArray();
+
+    return docs.map((d) => ({
+      guildId: d.guildId,
+      weekKey: d.weekKey,
+      userId: d.userId,
+      messages: d.messages ?? 0,
+      voiceMinutes: d.voiceMinutes ?? 0,
+      repCount: d.repCount ?? 0,
+      eventWins: d.eventWins ?? 0,
+      updatedAt: d.updatedAt ?? 0,
+    }));
   }
 
   async close(): Promise<void> {

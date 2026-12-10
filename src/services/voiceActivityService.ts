@@ -58,6 +58,11 @@ export class VoiceActivityService {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly timeZone: string;
+  private readonly onVoiceMinute?: (
+    guildId: string,
+    userId: string,
+    minutes: number,
+  ) => Promise<void>;
   private readonly channels = new Map<string, VoiceChannelSessionState>();
   private readonly happyHourStartMessages = new Map<string, Promise<Message[]>>();
   private readonly deleteTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -72,12 +77,16 @@ export class VoiceActivityService {
       now?: () => number;
       random?: () => number;
       timeZone?: string;
+      onVoiceMinute?: (guildId: string, userId: string, minutes: number) => Promise<void>;
     },
   ) {
     this.engagement = engagement;
     this.now = options?.now ?? (() => Date.now());
     this.random = options?.random ?? (() => Math.random());
     this.timeZone = options?.timeZone ?? 'Europe/Istanbul';
+    if (options?.onVoiceMinute) {
+      this.onVoiceMinute = options.onVoiceMinute;
+    }
   }
 
   start(client: Client): void {
@@ -431,6 +440,15 @@ export class VoiceActivityService {
                     'Failed to record voice activity minute',
                   );
                 });
+
+              if (this.onVoiceMinute) {
+                await this.onVoiceMinute(guild.id, member.id, 1).catch((err: unknown) => {
+                  logger.debug(
+                    { err, guildId: guild.id, userId: member.id },
+                    'Failed recording weekly voice minute',
+                  );
+                });
+              }
             }
           }
 

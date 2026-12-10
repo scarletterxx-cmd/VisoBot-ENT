@@ -2,9 +2,10 @@ import type { RepTagKey } from '../config/economy.js';
 
 export type RepSource = 'command' | 'reply';
 export type LeaderboardCategory = 'rep' | 'visopuan' | 'seri' | 'ses';
-export type ShopCategory = 'color' | 'special_role' | 'chat_perm';
+export type ShopCategory = 'color' | 'special_role' | 'chat_perm' | 'custom_role';
 export type ChatPermKey = 'attach_files' | 'external_stickers';
 export type AutoEventMode = 'all' | 'guess_only';
+export type WeeklyCategory = 'messages' | 'voiceMinutes' | 'repCount' | 'eventWins';
 
 export interface GuildSettings {
   guildId: string;
@@ -51,6 +52,16 @@ export interface GuildSettings {
   boostChannelId: string | null;
   boostRewardPoints: number;
   boostMessage: string | null;
+  starboardEnabled: boolean;
+  starboardChannelId: string | null;
+  starboardThreshold: number;
+  starboardEmoji: string;
+  starboardRewardPoints: number;
+  weeklyEnabled: boolean;
+  weeklyChannelId: string | null;
+  weeklyRoleId: string | null;
+  weeklyRewardPoints: number;
+  lastWeeklySummaryWeek: string | null;
 }
 
 export interface UserProfile {
@@ -197,4 +208,27 @@ export interface UserPurchase {
   expiresAt: number | null;
   active: boolean;
   createdAt: number;
+}
+
+export interface StarboardEntry {
+  guildId: string;
+  sourceChannelId: string;
+  sourceMessageId: string;
+  starboardMessageId: string;
+  authorId: string;
+  starCount: number;
+  rewarded: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WeeklyUserStats {
+  guildId: string;
+  weekKey: string;
+  userId: string;
+  messages: number;
+  voiceMinutes: number;
+  repCount: number;
+  eventWins: number;
+  updatedAt: number;
 }

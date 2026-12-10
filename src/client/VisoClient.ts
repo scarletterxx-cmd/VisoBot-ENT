@@ -5,7 +5,9 @@ import type { NumberGuessService } from '../services/numberGuessService.js';
 import type { PrivateRoomService } from '../services/privateRoomService.js';
 import type { QuickEventService } from '../services/quickEventService.js';
 import type { ShopService } from '../services/shopService.js';
+import type { StarboardService } from '../services/starboardService.js';
 import type { VoiceActivityService } from '../services/voiceActivityService.js';
+import type { WeeklyChampionsService } from '../services/weeklyChampionsService.js';
 import type { SlashCommand } from '../types/command.js';
 
 export class VisoClient extends Client {
@@ -18,6 +20,8 @@ export class VisoClient extends Client {
   public readonly quickEvents: QuickEventService;
   public readonly shop: ShopService;
   public readonly voiceActivity: VoiceActivityService;
+  public readonly starboard: StarboardService;
+  public readonly weekly: WeeklyChampionsService;
 
   constructor(
     options: ClientOptions,
@@ -28,6 +32,8 @@ export class VisoClient extends Client {
     shop: ShopService,
     voiceActivity: VoiceActivityService,
     quickEvents: QuickEventService,
+    starboard: StarboardService,
+    weekly: WeeklyChampionsService,
   ) {
     super(options);
     this.engagement = engagement;
@@ -37,5 +43,7 @@ export class VisoClient extends Client {
     this.shop = shop;
     this.voiceActivity = voiceActivity;
     this.quickEvents = quickEvents;
+    this.starboard = starboard;
+    this.weekly = weekly;
   }
 }
