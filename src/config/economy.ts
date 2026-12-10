@@ -123,6 +123,12 @@ export const ECONOMY_CONFIG = {
     roundDurationMs: 90 * 1000,
     defaultRewardPoints: 8,
   },
+  welcome: {
+    defaultWelcomeMessage:
+      'Sunucumuza hoş geldin {user}! Sohbete katılıp `/gunluk` ve `/rep` ile VisoPuan kazanmaya başlayabilirsin.',
+    defaultBoostRewardPoints: 50,
+    defaultBoostMessage: '{user} sunucumuza **Boost** basarak destek oldu! Harikasın, teşekkürler!',
+  },
   shop: {
     defaultColorPrice: 25,
     defaultColorDurationDays: 30,

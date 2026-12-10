@@ -35,7 +35,7 @@ describe('loadCommands', () => {
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(16);
+    expect(commands.length).toBeGreaterThanOrEqual(17);
     for (const name of [
       'ping',
       'rep',
@@ -46,6 +46,7 @@ describe('loadCommands', () => {
       'ses',
       'ses-ayar',
       'rep-ayar',
+      'hosgeldin-ayar',
       'oda',
       'oda-ayar',
       'etkinlik',

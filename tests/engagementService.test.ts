@@ -3,6 +3,7 @@ import { ECONOMY_CONFIG } from '../src/config/economy.js';
 import { createDatabase } from '../src/db/database.js';
 import { SqliteRepository } from '../src/db/sqliteRepository.js';
 import { EngagementService } from '../src/services/engagementService.js';
+import { formatWelcomeTemplate } from '../src/utils/welcomeUi.js';
 
 const GUILD_ID = 'guild-1';
 
@@ -271,5 +272,29 @@ describe('EngagementService', () => {
     expect(voiceTop[0]?.voiceMinutes).toBe(25);
     expect(voiceTop[1]?.userId).toBe('u1');
     expect(voiceTop[1]?.voiceMinutes).toBe(16);
+  });
+
+  it('persists welcome & boost guild settings and formats welcome templates', async () => {
+    const { service } = setup();
+
+    const updated = await service.updateGuildSettings(GUILD_ID, {
+      welcomeChannelId: 'ch-welcome',
+      welcomeAutoRoleId: 'role-member',
+      welcomeMessage: 'Selam {user}, {server} (#{memberCount})!',
+      boostChannelId: 'ch-boost',
+      boostRewardPoints: 75,
+    });
+
+    expect(updated.welcomeChannelId).toBe('ch-welcome');
+    expect(updated.welcomeAutoRoleId).toBe('role-member');
+    expect(updated.boostChannelId).toBe('ch-boost');
+    expect(updated.boostRewardPoints).toBe(75);
+
+    const formatted = formatWelcomeTemplate(updated.welcomeMessage!, {
+      userId: 'u9',
+      serverName: 'VisoENT',
+      memberCount: 120,
+    });
+    expect(formatted).toBe('Selam <@u9>, VisoENT (#120)!');
   });
 });

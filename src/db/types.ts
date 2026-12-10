@@ -43,6 +43,14 @@ export interface GuildSettings {
   mainChatChannelId: string | null;
   shopChannelId: string | null;
   shopMessageId: string | null;
+  welcomeEnabled: boolean;
+  welcomeChannelId: string | null;
+  welcomeMessage: string | null;
+  welcomeAutoRoleId: string | null;
+  boostEnabled: boolean;
+  boostChannelId: string | null;
+  boostRewardPoints: number;
+  boostMessage: string | null;
 }
 
 export interface UserProfile {

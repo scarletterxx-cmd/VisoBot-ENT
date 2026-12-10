@@ -73,6 +73,14 @@ interface GuildSettingsRow {
   main_chat_channel_id: string | null;
   shop_channel_id: string | null;
   shop_message_id: string | null;
+  welcome_enabled: number;
+  welcome_channel_id: string | null;
+  welcome_message: string | null;
+  welcome_auto_role_id: string | null;
+  boost_enabled: number;
+  boost_channel_id: string | null;
+  boost_reward_points: number;
+  boost_message: string | null;
 }
 
 interface PrivateRoomRow {
@@ -223,6 +231,14 @@ export class SqliteRepository implements BotRepository {
       mainChatChannelId: row.main_chat_channel_id,
       shopChannelId: row.shop_channel_id,
       shopMessageId: row.shop_message_id,
+      welcomeEnabled: row.welcome_enabled === 1,
+      welcomeChannelId: row.welcome_channel_id,
+      welcomeMessage: row.welcome_message,
+      welcomeAutoRoleId: row.welcome_auto_role_id,
+      boostEnabled: row.boost_enabled === 1,
+      boostChannelId: row.boost_channel_id,
+      boostRewardPoints: row.boost_reward_points,
+      boostMessage: row.boost_message,
     };
   }
 
@@ -304,9 +320,11 @@ export class SqliteRepository implements BotRepository {
            room_info_channel_id, room_info_message_id,
            event_channel_id, event_role_id, guess_enabled, auto_event_mode, guess_min, guess_max,
            guess_reward_points, guess_interval_ms,
-           main_chat_channel_id, shop_channel_id, shop_message_id, updated_at
+           main_chat_channel_id, shop_channel_id, shop_message_id,
+           welcome_enabled, welcome_channel_id, welcome_message, welcome_auto_role_id,
+           boost_enabled, boost_channel_id, boost_reward_points, boost_message, updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id) DO UPDATE SET
            rep_giver_cooldown_ms = excluded.rep_giver_cooldown_ms,
            rep_target_cooldown_ms = excluded.rep_target_cooldown_ms,
@@ -343,6 +361,14 @@ export class SqliteRepository implements BotRepository {
            main_chat_channel_id = excluded.main_chat_channel_id,
            shop_channel_id = excluded.shop_channel_id,
            shop_message_id = excluded.shop_message_id,
+           welcome_enabled = excluded.welcome_enabled,
+           welcome_channel_id = excluded.welcome_channel_id,
+           welcome_message = excluded.welcome_message,
+           welcome_auto_role_id = excluded.welcome_auto_role_id,
+           boost_enabled = excluded.boost_enabled,
+           boost_channel_id = excluded.boost_channel_id,
+           boost_reward_points = excluded.boost_reward_points,
+           boost_message = excluded.boost_message,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -382,6 +408,14 @@ export class SqliteRepository implements BotRepository {
         settings.mainChatChannelId,
         settings.shopChannelId,
         settings.shopMessageId,
+        settings.welcomeEnabled ? 1 : 0,
+        settings.welcomeChannelId,
+        settings.welcomeMessage,
+        settings.welcomeAutoRoleId,
+        settings.boostEnabled ? 1 : 0,
+        settings.boostChannelId,
+        settings.boostRewardPoints,
+        settings.boostMessage,
         updatedAt,
       );
     return Promise.resolve();

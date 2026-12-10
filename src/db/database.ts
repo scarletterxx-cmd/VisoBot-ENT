@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   main_chat_channel_id TEXT,
   shop_channel_id TEXT,
   shop_message_id TEXT,
+  welcome_enabled INTEGER NOT NULL DEFAULT 1,
+  welcome_channel_id TEXT,
+  welcome_message TEXT,
+  welcome_auto_role_id TEXT,
+  boost_enabled INTEGER NOT NULL DEFAULT 1,
+  boost_channel_id TEXT,
+  boost_reward_points INTEGER NOT NULL DEFAULT 50,
+  boost_message TEXT,
   updated_at INTEGER NOT NULL
 );
 
@@ -226,6 +234,14 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'guild_settings', 'main_chat_channel_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'shop_channel_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'shop_message_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'welcome_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'welcome_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'welcome_message', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'welcome_auto_role_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'boost_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'boost_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'boost_reward_points', 'INTEGER NOT NULL DEFAULT 50');
+  ensureColumn(db, 'guild_settings', 'boost_message', 'TEXT');
 
   return db;
 }

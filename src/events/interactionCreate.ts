@@ -25,6 +25,7 @@ import {
   v2Payload,
 } from '../utils/ui.js';
 import { buildVoiceConfigCard } from '../utils/voiceUi.js';
+import { buildWelcomeConfigCard } from '../utils/welcomeUi.js';
 
 const DEFAULT_COOLDOWN_SECONDS = 3;
 
@@ -149,7 +150,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     return;
   }
 
-  if (namespace === 'repayar' || namespace === 'sesayar') {
+  if (namespace === 'repayar' || namespace === 'sesayar' || namespace === 'hosgeldinayar') {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       const card = buildInfoCard({
         title: '🔒 Yetki Yetersiz',
@@ -173,6 +174,22 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
 
       await interaction.update({
         components: [buildRepConfigCard(updated)],
+      });
+      return;
+    }
+
+    if (namespace === 'hosgeldinayar') {
+      const updated =
+        arg1 === 'toggle_welcome'
+          ? await client.engagement.updateGuildSettings(interaction.guildId, {
+              welcomeEnabled: !current.welcomeEnabled,
+            })
+          : await client.engagement.updateGuildSettings(interaction.guildId, {
+              boostEnabled: !current.boostEnabled,
+            });
+
+      await interaction.update({
+        components: [buildWelcomeConfigCard(updated)],
       });
       return;
     }

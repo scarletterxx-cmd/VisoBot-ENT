@@ -437,6 +437,9 @@ function formatTransactionReason(reason: string): string {
   if (reason === 'event_bilgi') {
     return 'Bilgi Yarışması Etkinliği';
   }
+  if (reason === 'server_boost') {
+    return 'Sunucu Boost Ödülü';
+  }
   if (reason.startsWith('shop_purchase:')) {
     return `Mağaza Alışverişi (${reason.slice('shop_purchase:'.length)})`;
   }

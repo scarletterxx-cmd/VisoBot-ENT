@@ -78,6 +78,14 @@ export class EngagementService {
       mainChatChannelId: null,
       shopChannelId: null,
       shopMessageId: null,
+      welcomeEnabled: true,
+      welcomeChannelId: null,
+      welcomeMessage: null,
+      welcomeAutoRoleId: null,
+      boostEnabled: true,
+      boostChannelId: null,
+      boostRewardPoints: ECONOMY_CONFIG.welcome.defaultBoostRewardPoints,
+      boostMessage: null,
     };
   }
 
@@ -147,6 +155,18 @@ export class EngagementService {
         patch.shopChannelId === undefined ? current.shopChannelId : patch.shopChannelId,
       shopMessageId:
         patch.shopMessageId === undefined ? current.shopMessageId : patch.shopMessageId,
+      welcomeEnabled: patch.welcomeEnabled ?? current.welcomeEnabled,
+      welcomeChannelId:
+        patch.welcomeChannelId === undefined ? current.welcomeChannelId : patch.welcomeChannelId,
+      welcomeMessage:
+        patch.welcomeMessage === undefined ? current.welcomeMessage : patch.welcomeMessage,
+      welcomeAutoRoleId:
+        patch.welcomeAutoRoleId === undefined ? current.welcomeAutoRoleId : patch.welcomeAutoRoleId,
+      boostEnabled: patch.boostEnabled ?? current.boostEnabled,
+      boostChannelId:
+        patch.boostChannelId === undefined ? current.boostChannelId : patch.boostChannelId,
+      boostRewardPoints: patch.boostRewardPoints ?? current.boostRewardPoints,
+      boostMessage: patch.boostMessage === undefined ? current.boostMessage : patch.boostMessage,
     };
 
     await this.repo.upsertGuildSettings(next, this.now());
