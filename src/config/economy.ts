@@ -50,29 +50,31 @@ export const ECONOMY_CONFIG = {
     defaultReactionEmoji: '⭐',
   },
   daily: {
-    /** Base daily VisoPuan reward (+1 so VisoPuan stays scarce). */
-    basePoints: 1,
-    /** Regular days give strictly +1 unless hitting a milestone. */
+    /** Base daily VisoPuan reward. */
+    basePoints: 5,
+    /** Regular days give basePoints unless hitting a milestone. */
     streakBonusPerDay: 0,
     /** Cap for regular streak bonus. */
     maxStreakBonus: 0,
     /** Every N days of streak grants a milestone bonus. */
     milestoneIntervalDays: 7,
     /** Extra VisoPuan awarded on 7-day milestones. */
-    milestoneBonusPoints: 2,
+    milestoneBonusPoints: 15,
   },
   happyHour: {
-    /** Distinct users required in a channel within triggerWindowMs. */
-    triggerUniqueUsers: 5,
-    /** Sliding window to detect 5 distinct chatters (1 minute). */
+    /** Distinct users required in a channel within the same minute. */
+    triggerUniqueUsers: 3,
+    /** Per-minute chance percentage (0-100) to trigger Tatlı Saat once 3 distinct chatters speak. */
+    triggerChancePercent: 8,
+    /** Window length representing one clock minute (60s). */
     triggerWindowMs: 60 * 1000,
-    /** Duration of active Happy Hour (1 minute). */
+    /** Duration of active Tatlı Saat (1 minute). */
     durationMs: 60 * 1000,
-    /** VisoPuan earned once per participant chatting during Happy Hour. */
+    /** VisoPuan earned once per participant chatting during Tatlı Saat. */
     rewardPoints: 5,
-    /** Cooldown after a Happy Hour ends before another can trigger in the same channel. */
-    cooldownMs: 10 * 60 * 1000,
-    /** Delay after Happy Hour ends before cleaning up its announcement messages (5 minutes). */
+    /** No extra cooldown beyond active session duration; every minute gets its own 8% roll. */
+    cooldownMs: 0,
+    /** Delay after Tatlı Saat ends before cleaning up its announcement messages (5 minutes). */
     messageDeleteDelayMs: 5 * 60 * 1000,
   },
   voice: {

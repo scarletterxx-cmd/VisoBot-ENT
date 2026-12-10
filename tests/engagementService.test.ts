@@ -100,16 +100,16 @@ describe('EngagementService', () => {
     expect(differentTarget.ok).toBe(true);
   });
 
-  it('tracks +1 daily VisoPuan, resets missed days, and awards 7-day milestones', async () => {
+  it('tracks +5 daily VisoPuan, resets missed days, and awards +15 7-day milestones', async () => {
     const { service, setTime } = setup(Date.UTC(2026, 4, 1, 9, 0, 0));
 
     const day1 = await service.claimDaily(GUILD_ID, 'u1');
     expect(day1).toMatchObject({
       ok: true,
-      basePoints: 1,
+      basePoints: 5,
       streakBonus: 0,
       milestoneBonus: 0,
-      totalAwarded: 1,
+      totalAwarded: 5,
       newStreak: 1,
       bestStreak: 1,
     });
@@ -127,8 +127,8 @@ describe('EngagementService', () => {
       expect(res.ok).toBe(true);
       if (res.ok && dayOffset === 6) {
         expect(res.newStreak).toBe(7);
-        expect(res.milestoneBonus).toBe(2);
-        expect(res.totalAwarded).toBe(3);
+        expect(res.milestoneBonus).toBe(15);
+        expect(res.totalAwarded).toBe(20);
       }
     }
 
@@ -138,7 +138,7 @@ describe('EngagementService', () => {
       ok: true,
       newStreak: 1,
       bestStreak: 7,
-      totalAwarded: 1,
+      totalAwarded: 5,
     });
   });
 

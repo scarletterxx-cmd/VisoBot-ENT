@@ -10,8 +10,12 @@ interface ActiveSession {
 }
 
 interface ChannelState {
-  /** Latest message timestamp per userId within the sliding trigger window. */
-  recentSenders: Map<string, number>;
+  /** Clock minute bucket (`Math.floor(ms / 60_000)`) currently collecting senders. */
+  currentMinuteBucket: number;
+  /** Distinct non-bot users who spoke in `currentMinuteBucket`. */
+  minuteSenders: Set<string>;
+  /** Last clock minute bucket that already performed its single %8 trigger roll. */
+  lastRolledMinuteBucket: number | null;
   active: ActiveSession | null;
   cooldownUntilMs: number;
 }
@@ -35,17 +39,24 @@ export class HappyHourService {
   private readonly deleteTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly engagement: EngagementService;
   private readonly now: () => number;
+  private readonly random: () => number;
 
-  constructor(engagement: EngagementService, options?: { now?: () => number }) {
+  constructor(
+    engagement: EngagementService,
+    options?: { now?: () => number; random?: () => number },
+  ) {
     this.engagement = engagement;
     this.now = options?.now ?? (() => Date.now());
+    this.random = options?.random ?? (() => Math.random());
   }
 
   private getState(key: string): ChannelState {
     let state = this.channels.get(key);
     if (!state) {
       state = {
-        recentSenders: new Map<string, number>(),
+        currentMinuteBucket: -1,
+        minuteSenders: new Set<string>(),
+        lastRolledMinuteBucket: null,
         active: null,
         cooldownUntilMs: 0,
       };
@@ -55,7 +66,8 @@ export class HappyHourService {
   }
 
   /**
-   * Processes a non-bot guild message for Happy Hour triggers or active Happy Hour rewards.
+   * Processes a non-bot guild message for Tatlı Saat triggers (3 distinct users in the same minute -> 8% chance once per minute)
+   * or active Tatlı Saat rewards.
    */
   async handleMessage(params: {
     guildId: string;
@@ -99,18 +111,27 @@ export class HappyHourService {
       return { type: 'none' };
     }
 
-    const cutoff = timestamp - ECONOMY_CONFIG.happyHour.triggerWindowMs;
-    for (const [senderId, seenAt] of state.recentSenders) {
-      if (seenAt < cutoff) {
-        state.recentSenders.delete(senderId);
-      }
+    const minuteBucket = Math.floor(timestamp / ECONOMY_CONFIG.happyHour.triggerWindowMs);
+    if (state.currentMinuteBucket !== minuteBucket) {
+      state.currentMinuteBucket = minuteBucket;
+      state.minuteSenders.clear();
     }
 
-    state.recentSenders.set(userId, timestamp);
+    state.minuteSenders.add(userId);
 
-    if (state.recentSenders.size >= ECONOMY_CONFIG.happyHour.triggerUniqueUsers) {
-      const triggerCount = state.recentSenders.size;
-      state.recentSenders.clear();
+    if (
+      state.minuteSenders.size >= ECONOMY_CONFIG.happyHour.triggerUniqueUsers &&
+      state.lastRolledMinuteBucket !== minuteBucket
+    ) {
+      // Perform strictly one chance roll per clock minute once 3 distinct chatters speak.
+      state.lastRolledMinuteBucket = minuteBucket;
+      const chance = ECONOMY_CONFIG.happyHour.triggerChancePercent / 100;
+      if (this.random() >= chance) {
+        return { type: 'none' };
+      }
+
+      const triggerCount = state.minuteSenders.size;
+      state.minuteSenders.clear();
       const endsAtMs = timestamp + ECONOMY_CONFIG.happyHour.durationMs;
 
       const timer = setTimeout(() => {

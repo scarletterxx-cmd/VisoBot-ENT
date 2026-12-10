@@ -15,14 +15,18 @@ describe('HappyHourService', () => {
     }
   });
 
-  it('triggers after 5 distinct chatters within 1 minute and awards +5 VisoPuan once per participant', async () => {
+  it('rolls 8% once per minute when 3 distinct chatters speak and awards +5 VisoPuan once per participant', async () => {
     vi.useFakeTimers();
-    let nowMs = Date.UTC(2026, 5, 1, 12, 0, 0);
+    let nowMs = Date.UTC(2026, 5, 1, 12, 0, 5);
+    let randomValue = 0.5; // fails 8% roll
     vi.setSystemTime(nowMs);
 
     const repo = new SqliteRepository(createDatabase(':memory:'));
     const engagement = new EngagementService(repo, { now: () => nowMs });
-    const happyHour = new HappyHourService(engagement, { now: () => nowMs });
+    const happyHour = new HappyHourService(engagement, {
+      now: () => nowMs,
+      random: () => randomValue,
+    });
     cleanups.push(async () => {
       happyHour.dispose();
       await repo.close();
@@ -32,23 +36,45 @@ describe('HappyHourService', () => {
     const guildId = 'g1';
     const channelId = 'c1';
 
+    // Repeated messages from the same user do not reach 3 distinct users
     for (let i = 0; i < 4; i += 1) {
-      nowMs += 2000;
+      nowMs += 1000;
       const res = await happyHour.handleMessage({ guildId, channelId, userId: 'u1', onEnd });
       expect(res.type).toBe('none');
     }
 
-    for (const uid of ['u2', 'u3', 'u4']) {
-      nowMs += 2000;
-      const res = await happyHour.handleMessage({ guildId, channelId, userId: uid, onEnd });
-      expect(res.type).toBe('none');
-    }
+    // 2nd and 3rd distinct users in minute 12:00 -> triggers 1 roll (0.5 >= 0.08 fails)
+    nowMs += 1000;
+    expect((await happyHour.handleMessage({ guildId, channelId, userId: 'u2', onEnd })).type).toBe(
+      'none',
+    );
+    nowMs += 1000;
+    expect((await happyHour.handleMessage({ guildId, channelId, userId: 'u3', onEnd })).type).toBe(
+      'none',
+    );
 
+    // 4th distinct user in the SAME minute 12:00 does NOT re-roll even if random is low
+    randomValue = 0.01;
+    nowMs += 1000;
+    expect((await happyHour.handleMessage({ guildId, channelId, userId: 'u4', onEnd })).type).toBe(
+      'none',
+    );
+    expect(happyHour.isActive(guildId, channelId)).toBe(false);
+
+    // Next minute 12:01 -> counter resets, 3 distinct users roll 8% once and succeed (0.01 < 0.08)
+    nowMs = Date.UTC(2026, 5, 1, 12, 1, 5);
+    expect((await happyHour.handleMessage({ guildId, channelId, userId: 'u1', onEnd })).type).toBe(
+      'none',
+    );
     nowMs += 2000;
-    const started = await happyHour.handleMessage({ guildId, channelId, userId: 'u5', onEnd });
+    expect((await happyHour.handleMessage({ guildId, channelId, userId: 'u2', onEnd })).type).toBe(
+      'none',
+    );
+    nowMs += 2000;
+    const started = await happyHour.handleMessage({ guildId, channelId, userId: 'u3', onEnd });
     expect(started).toMatchObject({
       type: 'started',
-      triggerCount: 5,
+      triggerCount: 3,
       rewardPoints: ECONOMY_CONFIG.happyHour.rewardPoints,
     });
     expect(happyHour.isActive(guildId, channelId)).toBe(true);

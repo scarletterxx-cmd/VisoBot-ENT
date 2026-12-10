@@ -417,7 +417,7 @@ function formatTransactionReason(reason: string): string {
     return `Günlük Ödül (${streak}. gün)`;
   }
   if (reason === 'happy_hour') {
-    return 'Happy Hour Etkinliği';
+    return 'Tatlı Saat Etkinliği';
   }
   if (reason === 'voice_activity') {
     return 'Ses Kanalı Aktifliği';
@@ -536,8 +536,8 @@ export function buildHappyHourStartCard(params: {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         [
-          `## 🎉 HAPPY HOUR BAŞLADI!`,
-          `Son 1 dakikada **${params.triggerCount} farklı kişi** sohbeti canlandırdı!`,
+          `## 🍬 TATLI SAAT BAŞLADI!`,
+          `Bu dakikada **${params.triggerCount} farklı kişi** sohbeti canlandırdı!`,
         ].join('\n'),
       ),
     )
@@ -568,7 +568,7 @@ export function buildHappyHourEndCard(params: {
 
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.amber)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ⏰ Happy Hour Sona Erdi!`))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ⏰ Tatlı Saat Sona Erdi!`))
     .addSeparatorComponents(separator())
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -581,7 +581,7 @@ export function buildHappyHourEndCard(params: {
     .addSeparatorComponents(separator(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Sohbeti aktif tutun, 5 farklı kişi 1 dakika içinde yazarsa yeniden başlar!',
+        '-# Sohbeti aktif tutun; aynı dakikada 3 farklı kişi yazarsa her dakika %8 şansla yeniden başlar!',
       ),
     );
 }
@@ -611,7 +611,7 @@ export function buildRepConfigCard(settings: GuildSettings): ContainerBuilder {
           `> 💬 **Yanıtla Rep (+1 / +rep / teşekkür):** ${settings.replyRepEnabled ? '✅ Açık' : '❌ Kapalı'}`,
           `> ${settings.repReactionEmoji} **Yanıt Tepki Emojisi:** ${settings.repReactionEmoji}`,
           `> 📜 **Rep Log Kanalı:** ${logChannelText}`,
-          `> 🎉 **Happy Hour Etkinliği:** ${settings.happyHourEnabled ? '✅ Açık' : '❌ Kapalı'}`,
+          `> 🍬 **Tatlı Saat Etkinliği:** ${settings.happyHourEnabled ? '✅ Açık' : '❌ Kapalı'}`,
         ].join('\n'),
       ),
     )
@@ -625,8 +625,8 @@ export function buildRepConfigCard(settings: GuildSettings): ContainerBuilder {
           .setStyle(settings.replyRepEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
         new ButtonBuilder()
           .setCustomId('repayar:toggle_happy')
-          .setLabel(settings.happyHourEnabled ? 'Happy Hour: Açık' : 'Happy Hour: Kapalı')
-          .setEmoji('🎉')
+          .setLabel(settings.happyHourEnabled ? 'Tatlı Saat: Açık' : 'Tatlı Saat: Kapalı')
+          .setEmoji('🍬')
           .setStyle(settings.happyHourEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
       ),
     )

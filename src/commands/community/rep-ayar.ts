@@ -9,7 +9,7 @@ const HOUR_MS = 60 * 60 * 1000;
 export const repAyarCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('rep-ayar')
-    .setDescription('Sunucunun Rep ve Happy Hour ayarlarını özelleştirir')
+    .setDescription('Sunucunun Rep ve Tatlı Saat ayarlarını özelleştirir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
       sub.setName('goruntule').setDescription('Mevcut sunucu Rep ve etkinlik ayarlarını gösterir'),
@@ -64,7 +64,7 @@ export const repAyarCommand: SlashCommand = {
     .addSubcommand((sub) =>
       sub
         .setName('kanal')
-        .setDescription('Rep log kanalını ve Happy Hour durumunu ayarlar')
+        .setDescription('Rep log kanalını ve Tatlı Saat durumunu ayarlar')
         .addChannelOption((opt) =>
           opt
             .setName('log_kanali')
@@ -78,7 +78,7 @@ export const repAyarCommand: SlashCommand = {
         .addBooleanOption((opt) =>
           opt
             .setName('happy_hour')
-            .setDescription('5 farklı kişi 1 dk içinde yazınca Happy Hour aktif olsun mu?')
+            .setDescription('Aynı dk içinde 3 kişi yazınca %8 şansla Tatlı Saat aktif olsun mu?')
             .setRequired(false),
         ),
     ),

@@ -7,7 +7,7 @@ import { buildDailyCard, buildInfoCard, UI_COLORS, v2Payload } from '../../utils
 export const gunlukCommand: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName('gunluk')
-    .setDescription('Günlük serini devam ettir ve +1 VisoPuan kazan'),
+    .setDescription('Günlük serini devam ettir ve +5 VisoPuan kazan'),
   cooldown: 5,
   async execute(interaction) {
     if (!interaction.inGuild() || !interaction.guildId) {
@@ -28,7 +28,7 @@ export const gunlukCommand: SlashCommand = {
       const card = buildInfoCard({
         title: '⏳ Bugünkü Ödül Alındı',
         description: [
-          `Bugünkü **+1 VisoPuan** ödülünü zaten aldın!`,
+          `Bugünkü **+5 VisoPuan** ödülünü zaten aldın!`,
           `> 🔥 **Mevcut Serin:** \`${result.streakCount} gün\``,
           `> 🕒 **Sonraki Ödül:** \`${remaining}\``,
         ].join('\n'),
