@@ -110,6 +110,8 @@ export const ECONOMY_CONFIG = {
     } as Record<1 | 7 | 30, number>,
     /** Maximum voice channel name length allowed by Discord. */
     maxNameLength: 100,
+    /** Maximum number of moderators a private room owner can appoint. */
+    maxModerators: 5,
   },
   numberGuess: {
     min: 1,
@@ -130,7 +132,7 @@ export const ECONOMY_CONFIG = {
     defaultBoostMessage: '{user} sunucumuza **Boost** basarak destek oldu! Harikasın, teşekkürler!',
   },
   shop: {
-    defaultColorPrice: 25,
+    defaultColorPrice: 500,
     defaultColorDurationDays: 30,
     defaultSpecialRolePrice: 150,
     defaultAttachFilesPrice: 40,

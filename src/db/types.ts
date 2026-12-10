@@ -175,6 +175,7 @@ export interface PrivateRoom {
   isHidden: boolean;
   bannedUserIds: string[];
   allowedUserIds: string[];
+  moderatorUserIds: string[];
   controlMessageId: string | null;
   expiresAt: number;
   createdAt: number;

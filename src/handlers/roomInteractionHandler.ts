@@ -14,11 +14,17 @@ import {
   refreshControlPanelMessage,
 } from '../commands/rooms/oda.js';
 import { ECONOMY_CONFIG, type RoomDurationDays } from '../config/economy.js';
-import type { PrivateRoom, RoomActionResult } from '../services/privateRoomService.js';
+import {
+  canManageRoom,
+  isRoomOwner,
+  type PrivateRoom,
+  type RoomActionResult,
+} from '../services/privateRoomService.js';
 import {
   buildRoomBanPickerCard,
   buildRoomControlPanel,
   buildRoomDeleteConfirmCard,
+  buildRoomModeratorPickerCard,
   buildRoomShopCard,
   buildRoomUserSelectCard,
 } from '../utils/roomUi.js';
@@ -45,9 +51,13 @@ async function replyRoomError(
   }
 }
 
-async function ensureRoomOwnerForInteraction(
+const OWNER_ONLY_BUTTON_ACTIONS = new Set(['modmenu', 'transfer', 'delete_ask', 'delete_confirm']);
+const OWNER_ONLY_SELECT_ACTIONS = new Set(['mod_add', 'mod_remove', 'transfer']);
+
+async function ensureRoomAccessForInteraction(
   interaction: ButtonInteraction | UserSelectMenuInteraction | StringSelectMenuInteraction,
   channelId: string,
+  requiredAccess: 'owner' | 'manager',
 ): Promise<PrivateRoom | null> {
   if (!interaction.guildId) return null;
   const client = interaction.client as VisoClient;
@@ -58,10 +68,18 @@ async function ensureRoomOwnerForInteraction(
     return null;
   }
 
-  if (room.ownerId !== interaction.user.id) {
+  if (requiredAccess === 'owner' && !isRoomOwner(room, interaction.user.id)) {
     await replyRoomError(
       interaction,
-      `Bu kontrol panelini yalnızca oda sahibi (<@${room.ownerId}>) kullanabilir.`,
+      `Bu işlemi yalnızca oda sahibi (<@${room.ownerId}>) yapabilir.`,
+    );
+    return null;
+  }
+
+  if (requiredAccess === 'manager' && !canManageRoom(room, interaction.user.id)) {
+    await replyRoomError(
+      interaction,
+      `Bu kontrol panelini yalnızca oda sahibi (<@${room.ownerId}>) veya oda moderatörleri kullanabilir.`,
     );
     return null;
   }
@@ -137,12 +155,17 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
     }
 
     if (action === 'panel') {
-      const room = await client.rooms.getRoomByOwner(interaction.guildId, interaction.user.id);
+      const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+      const room = await client.rooms.findManagedRoom(
+        interaction.guildId,
+        interaction.user.id,
+        member?.voice.channelId,
+      );
       if (!room) {
         const card = buildInfoCard({
           title: 'ℹ️ Aktif Odan Yok',
           description:
-            'Henüz aktif bir özel odan yok. Açmak için **Özel Oda Mağazası** butonuna tıklayabilir veya `/oda ac` kullanabilirsin.',
+            'Henüz sahibi veya moderatörü olduğun aktif bir özel oda yok. Açmak için **Özel Oda Mağazası** butonuna tıklayabilir veya `/oda ac` kullanabilirsin.',
           color: UI_COLORS.amber,
         });
         await interaction.reply(v2Payload(card, true));
@@ -159,8 +182,9 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
         return true;
       }
 
+      const owner = await client.users.fetch(room.ownerId).catch(() => null);
       await interaction.reply(
-        v2Payload(buildRoomControlPanel(room, interaction.user.displayAvatarURL()), true),
+        v2Payload(buildRoomControlPanel(room, owner?.displayAvatarURL()), true),
       );
       return true;
     }
@@ -225,8 +249,9 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
     return true;
   }
 
-  if (!channelId) return true;
-  const room = await ensureRoomOwnerForInteraction(interaction, channelId);
+  if (!channelId || !action) return true;
+  const requiredAccess = OWNER_ONLY_BUTTON_ACTIONS.has(action) ? 'owner' : 'manager';
+  const room = await ensureRoomAccessForInteraction(interaction, channelId, requiredAccess);
   if (!room) return true;
 
   if (action === 'rename') {
@@ -329,6 +354,17 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
     return true;
   }
 
+  if (action === 'modmenu') {
+    const modLabels = await Promise.all(
+      room.moderatorUserIds.map(async (uid) => {
+        const user = await client.users.fetch(uid).catch(() => null);
+        return { id: uid, label: user ? user.username : `Üye (${uid})` };
+      }),
+    );
+    await interaction.reply(v2Payload(buildRoomModeratorPickerCard(room, modLabels), true));
+    return true;
+  }
+
   if (action === 'transfer') {
     const card = buildRoomUserSelectCard({
       title: '👑 Oda Sahipliğini Devret',
@@ -378,8 +414,9 @@ export async function handleRoomSelectMenu(
   const [namespace, action, channelId] = interaction.customId.split(':');
   if (namespace !== 'oda-select') return false;
 
-  if (!interaction.inGuild() || !interaction.guild || !channelId) return true;
-  const room = await ensureRoomOwnerForInteraction(interaction, channelId);
+  if (!interaction.inGuild() || !interaction.guild || !channelId || !action) return true;
+  const requiredAccess = OWNER_ONLY_SELECT_ACTIONS.has(action) ? 'owner' : 'manager';
+  const room = await ensureRoomAccessForInteraction(interaction, channelId, requiredAccess);
   if (!room) return true;
 
   const targetUserId = interaction.values[0];
@@ -443,6 +480,36 @@ export async function handleRoomSelectMenu(
       interaction,
       res,
       `<@${targetUserId}> kullanıcısının oda engeli kaldırıldı.`,
+    );
+    return true;
+  }
+
+  if (action === 'mod_add') {
+    const res = await client.rooms.addModerator(
+      interaction.guild,
+      room.channelId,
+      interaction.user.id,
+      targetUserId,
+    );
+    await syncPanelsAfterMutation(
+      interaction,
+      res,
+      `<@${targetUserId}> bu locaya **moderatör** olarak eklendi! Artık oda kontrol panelini yönetebilir.`,
+    );
+    return true;
+  }
+
+  if (action === 'mod_remove') {
+    const res = await client.rooms.removeModerator(
+      interaction.guild,
+      room.channelId,
+      interaction.user.id,
+      targetUserId,
+    );
+    await syncPanelsAfterMutation(
+      interaction,
+      res,
+      `<@${targetUserId}> loca moderatörlüğünden çıkarıldı.`,
     );
     return true;
   }

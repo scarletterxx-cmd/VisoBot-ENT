@@ -1,5 +1,6 @@
 import { Events } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
+import { refreshControlPanelMessage } from '../commands/rooms/oda.js';
 import { buildDefaultShopItems, KNOWN_GUILD_DEFAULTS } from '../config/shopCatalog.js';
 import type { BotEvent } from '../types/command.js';
 import { logger } from '../utils/logger.js';
@@ -23,6 +24,7 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
 
     for (const guild of client.guilds.cache.values()) {
       await client.shop.seedDefaultItems(buildDefaultShopItems(guild.id));
+      await client.shop.migrateDefaultColorPrices(guild.id);
       if (guild.id === KNOWN_GUILD_DEFAULTS.guildId) {
         const current = await client.engagement.getGuildSettings(guild.id);
         const patch: { mainChatChannelId?: string; shopChannelId?: string } = {};
@@ -39,6 +41,11 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
     }
 
     await client.rooms.syncRoomsOnStartup(client);
+    for (const room of await client.rooms.getAllRooms()) {
+      if (!room.controlMessageId) continue;
+      const owner = await client.users.fetch(room.ownerId).catch(() => null);
+      await refreshControlPanelMessage(client, room, owner?.displayAvatarURL());
+    }
     await client.shop.syncPurchasesOnStartup(client);
     client.voiceActivity.start(client);
     client.weekly.start(client);

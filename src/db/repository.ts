@@ -106,6 +106,7 @@ export interface BotRepository {
   // Private rooms
   getRoomByChannel(channelId: string): Promise<PrivateRoom | null>;
   getRoomByOwner(guildId: string, ownerId: string): Promise<PrivateRoom | null>;
+  getRoomsByModerator(guildId: string, userId: string): Promise<PrivateRoom[]>;
   getAllRooms(): Promise<PrivateRoom[]>;
   insertRoom(room: PrivateRoom): Promise<void>;
   updateRoom(room: PrivateRoom): Promise<void>;

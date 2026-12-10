@@ -102,13 +102,15 @@ describe('ShopService', () => {
 
     const items = await shop.getItems(GUILD_ID);
     expect(items.some((i) => i.itemKey === 'role_visored_star')).toBe(true);
-    expect(items.filter((i) => i.category === 'color').length).toBe(13);
+    const colorItems = items.filter((i) => i.category === 'color');
+    expect(colorItems.length).toBe(13);
+    expect(colorItems.every((i) => i.price === 500)).toBe(true);
     expect(items.filter((i) => i.category === 'chat_perm').length).toBe(2);
 
     const noPoints = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'color_derin_mor' });
     expect(noPoints.ok).toBe(false);
 
-    await engagement.adjustTestStats(GUILD_ID, 'u1', { pointsDelta: 100 });
+    await engagement.adjustTestStats(GUILD_ID, 'u1', { pointsDelta: 1200 });
     const c1 = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'color_derin_mor' });
     expect(c1.ok).toBe(true);
     expect(memberRoles.has('1390026499578527935')).toBe(true);
@@ -118,7 +120,19 @@ describe('ShopService', () => {
     expect(roleRemove).toHaveBeenCalledWith('1390026499578527935', expect.any(String));
     expect(memberRoles.has('1390026499578527935')).toBe(false);
     expect(memberRoles.has('1390047739932315708')).toBe(true);
-    expect((await engagement.getProfile(GUILD_ID, 'u1')).visoPoints).toBe(50);
+    expect((await engagement.getProfile(GUILD_ID, 'u1')).visoPoints).toBe(200);
+  });
+
+  it('migrates legacy 25 VP color roles to 500 VP without overwriting custom admin prices', async () => {
+    const { shop } = await setup();
+
+    await shop.updateItem(GUILD_ID, 'color_derin_mor', { price: 25 });
+    await shop.updateItem(GUILD_ID, 'color_altin_sari', { price: 750 });
+
+    const migrated = await shop.migrateDefaultColorPrices(GUILD_ID);
+    expect(migrated).toBe(1);
+    expect((await shop.getItem(GUILD_ID, 'color_derin_mor'))?.price).toBe(500);
+    expect((await shop.getItem(GUILD_ID, 'color_altin_sari'))?.price).toBe(750);
   });
 
   it('prevents duplicate permanent Visored Star purchase and grants/extends chat permissions', async () => {

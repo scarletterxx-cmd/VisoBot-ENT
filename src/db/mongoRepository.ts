@@ -88,6 +88,7 @@ export class MongoRepository implements BotRepository {
       this.guildSettings.createIndex({ guildId: 1 }, { unique: true }),
       this.privateRooms.createIndex({ channelId: 1 }, { unique: true }),
       this.privateRooms.createIndex({ guildId: 1, ownerId: 1 }, { unique: true }),
+      this.privateRooms.createIndex({ guildId: 1, moderatorUserIds: 1 }),
       this.privateRooms.createIndex({ guildId: 1, expiresAt: 1 }),
       this.shopItems.createIndex({ guildId: 1, itemKey: 1 }, { unique: true }),
       this.userPurchases.createIndex({ guildId: 1, userId: 1, active: 1 }),
@@ -639,21 +640,39 @@ export class MongoRepository implements BotRepository {
     );
   }
 
+  private normalizeRoom(doc: PrivateRoom): PrivateRoom {
+    return {
+      ...doc,
+      bannedUserIds: Array.isArray(doc.bannedUserIds) ? doc.bannedUserIds : [],
+      allowedUserIds: Array.isArray(doc.allowedUserIds) ? doc.allowedUserIds : [],
+      moderatorUserIds: Array.isArray(doc.moderatorUserIds) ? doc.moderatorUserIds : [],
+    };
+  }
+
   async getRoomByChannel(channelId: string): Promise<PrivateRoom | null> {
     const doc = await this.privateRooms.findOne({ channelId }, { projection: { _id: 0 } });
-    return doc ?? null;
+    return doc ? this.normalizeRoom(doc) : null;
   }
 
   async getRoomByOwner(guildId: string, ownerId: string): Promise<PrivateRoom | null> {
     const doc = await this.privateRooms.findOne({ guildId, ownerId }, { projection: { _id: 0 } });
-    return doc ?? null;
+    return doc ? this.normalizeRoom(doc) : null;
+  }
+
+  async getRoomsByModerator(guildId: string, userId: string): Promise<PrivateRoom[]> {
+    const docs = await this.privateRooms
+      .find({ guildId, moderatorUserIds: userId }, { projection: { _id: 0 } })
+      .sort({ expiresAt: 1 })
+      .toArray();
+    return docs.map((d) => this.normalizeRoom(d));
   }
 
   async getAllRooms(): Promise<PrivateRoom[]> {
-    return this.privateRooms
+    const docs = await this.privateRooms
       .find({}, { projection: { _id: 0 } })
       .sort({ expiresAt: 1 })
       .toArray();
+    return docs.map((d) => this.normalizeRoom(d));
   }
 
   async insertRoom(room: PrivateRoom): Promise<void> {

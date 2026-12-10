@@ -150,6 +150,36 @@ export class ShopService {
     return this.repo.seedShopItems(items);
   }
 
+  /**
+   * Migrates existing color role items that still carry the legacy default price (25 VP)
+   * to the updated default color price without overwriting custom admin-set prices.
+   */
+  async migrateDefaultColorPrices(
+    guildId: string,
+    legacyPrice = 25,
+    targetPrice = ECONOMY_CONFIG.shop.defaultColorPrice,
+  ): Promise<number> {
+    if (legacyPrice === targetPrice) return 0;
+    const items = await this.getItems(guildId, { includeDisabled: true });
+    let updatedCount = 0;
+
+    for (const item of items) {
+      if (item.category === 'color' && item.price === legacyPrice) {
+        await this.upsertItem({ ...item, price: targetPrice });
+        updatedCount += 1;
+      }
+    }
+
+    if (updatedCount > 0) {
+      logger.info(
+        { guildId, updatedCount, legacyPrice, targetPrice },
+        'Migrated legacy color role prices to new default',
+      );
+    }
+
+    return updatedCount;
+  }
+
   upsertItem(item: ShopItem): Promise<void> {
     return this.repo.upsertShopItem(item);
   }

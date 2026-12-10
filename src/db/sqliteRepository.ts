@@ -106,6 +106,7 @@ interface PrivateRoomRow {
   is_hidden: number;
   banned_user_ids: string;
   allowed_user_ids: string;
+  moderator_user_ids: string;
   control_message_id: string | null;
   expires_at: number;
   created_at: number;
@@ -276,6 +277,7 @@ export class SqliteRepository implements BotRepository {
       isHidden: row.is_hidden === 1,
       bannedUserIds: parseIdList(row.banned_user_ids),
       allowedUserIds: parseIdList(row.allowed_user_ids),
+      moderatorUserIds: parseIdList(row.moderator_user_ids),
       controlMessageId: row.control_message_id,
       expiresAt: row.expires_at,
       createdAt: row.created_at,
@@ -977,6 +979,15 @@ export class SqliteRepository implements BotRepository {
     return Promise.resolve(row ? this.mapRoom(row) : null);
   }
 
+  getRoomsByModerator(guildId: string, userId: string): Promise<PrivateRoom[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM private_rooms WHERE guild_id = ? ORDER BY expires_at ASC')
+      .all(guildId) as unknown as PrivateRoomRow[];
+    return Promise.resolve(
+      rows.map((r) => this.mapRoom(r)).filter((room) => room.moderatorUserIds.includes(userId)),
+    );
+  }
+
   getAllRooms(): Promise<PrivateRoom[]> {
     const rows = this.db
       .prepare('SELECT * FROM private_rooms ORDER BY expires_at ASC')
@@ -989,9 +1000,9 @@ export class SqliteRepository implements BotRepository {
       .prepare(
         `INSERT INTO private_rooms (
            channel_id, guild_id, owner_id, channel_name, user_limit,
-           is_locked, is_hidden, banned_user_ids, allowed_user_ids,
+           is_locked, is_hidden, banned_user_ids, allowed_user_ids, moderator_user_ids,
            control_message_id, expires_at, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         room.channelId,
@@ -1003,6 +1014,7 @@ export class SqliteRepository implements BotRepository {
         room.isHidden ? 1 : 0,
         JSON.stringify(room.bannedUserIds),
         JSON.stringify(room.allowedUserIds),
+        JSON.stringify(room.moderatorUserIds),
         room.controlMessageId,
         room.expiresAt,
         room.createdAt,
@@ -1017,7 +1029,7 @@ export class SqliteRepository implements BotRepository {
         `UPDATE private_rooms
          SET owner_id = ?, channel_name = ?, user_limit = ?,
              is_locked = ?, is_hidden = ?, banned_user_ids = ?,
-             allowed_user_ids = ?, control_message_id = ?,
+             allowed_user_ids = ?, moderator_user_ids = ?, control_message_id = ?,
              expires_at = ?, updated_at = ?
          WHERE channel_id = ?`,
       )
@@ -1029,6 +1041,7 @@ export class SqliteRepository implements BotRepository {
         room.isHidden ? 1 : 0,
         JSON.stringify(room.bannedUserIds),
         JSON.stringify(room.allowedUserIds),
+        JSON.stringify(room.moderatorUserIds),
         room.controlMessageId,
         room.expiresAt,
         room.updatedAt,

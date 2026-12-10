@@ -304,4 +304,103 @@ describe('PrivateRoomService', () => {
     expect(onExpired).toHaveBeenCalledWith(created.room.channelId);
     expect(await rooms.getRoomByChannel(created.room.channelId)).toBeNull();
   });
+
+  it('allows room owner to add/remove moderators who can manage the panel with strict owner-only safeguards', async () => {
+    const { engagement, rooms } = setup();
+    const { guild, ensureMockMember } = createMockGuild();
+
+    await engagement.updateGuildSettings(GUILD_ID, { roomCategoryId: CATEGORY_ID });
+    await engagement.adjustTestStats(GUILD_ID, 'owner1', { repDelta: 10, pointsDelta: 500 });
+
+    ensureMockMember('mod1');
+    ensureMockMember('mod2');
+    ensureMockMember('guest1');
+    ensureMockMember('bot99', true);
+
+    const created = await rooms.purchaseAndCreateRoom({
+      guild,
+      ownerId: 'owner1',
+      ownerUsername: 'Owner',
+      days: 7,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const channelId = created.room.channelId;
+
+    // Bots cannot be appointed as moderators
+    const botMod = await rooms.addModerator(guild, channelId, 'owner1', 'bot99');
+    expect(botMod.ok).toBe(false);
+    if (!botMod.ok) expect(botMod.code).toBe('TARGET_IS_BOT');
+
+    // Non-owner cannot add moderators
+    const intruderMod = await rooms.addModerator(guild, channelId, 'guest1', 'mod1');
+    expect(intruderMod.ok).toBe(false);
+    if (!intruderMod.ok) expect(intruderMod.code).toBe('NOT_OWNER');
+
+    // Owner adds mod1 & mod2
+    const add1 = await rooms.addModerator(guild, channelId, 'owner1', 'mod1');
+    expect(add1.ok && add1.room.moderatorUserIds).toEqual(['mod1']);
+    const add2 = await rooms.addModerator(guild, channelId, 'owner1', 'mod2');
+    expect(add2.ok && add2.room.moderatorUserIds).toEqual(['mod1', 'mod2']);
+
+    // Moderator overwrites include voice moderation + access perms
+    const stored = (await rooms.getRoomByChannel(channelId))!;
+    const overwrites = rooms.buildOverwrites(stored, BOT_ID);
+    const modOverwrite = overwrites.find((o) => o.id === 'mod1');
+    expect(modOverwrite?.allow).toContain(PermissionFlagsBits.Connect);
+    expect(modOverwrite?.allow).toContain(PermissionFlagsBits.MuteMembers);
+    expect(modOverwrite?.allow).toContain(PermissionFlagsBits.MoveMembers);
+
+    // Moderator can locate the room via findManagedRoom
+    const foundForMod = await rooms.findManagedRoom(GUILD_ID, 'mod1');
+    expect(foundForMod?.channelId).toBe(channelId);
+
+    // Moderator can manage panel operations (rename, limit, lock, hide, allow, kick, ban, unban)
+    expect((await rooms.renameRoom(guild, channelId, 'mod1', 'Mod Managed')).ok).toBe(true);
+    expect((await rooms.setUserLimit(guild, channelId, 'mod1', 8)).ok).toBe(true);
+    expect((await rooms.toggleLock(guild, channelId, 'mod1')).ok).toBe(true);
+    expect((await rooms.toggleHidden(guild, channelId, 'mod1')).ok).toBe(true);
+    expect((await rooms.allowUser(guild, channelId, 'mod1', 'guest1')).ok).toBe(true);
+
+    const guest = ensureMockMember('guest1');
+    guest.voice.channelId = channelId;
+    expect((await rooms.kickUser(guild, channelId, 'mod1', 'guest1')).ok).toBe(true);
+    expect(guest.voice.disconnect).toHaveBeenCalledTimes(1);
+
+    expect((await rooms.banUser(guild, channelId, 'mod1', 'guest1')).ok).toBe(true);
+    expect((await rooms.unbanUser(guild, channelId, 'mod1', 'guest1')).ok).toBe(true);
+
+    // Moderator cannot kick/ban owner or another moderator
+    const kickOwner = await rooms.kickUser(guild, channelId, 'mod1', 'owner1');
+    expect(kickOwner.ok).toBe(false);
+    if (!kickOwner.ok) expect(kickOwner.code).toBe('CANNOT_TARGET_OWNER');
+
+    const banOtherMod = await rooms.banUser(guild, channelId, 'mod1', 'mod2');
+    expect(banOtherMod.ok).toBe(false);
+    if (!banOtherMod.ok) expect(banOtherMod.code).toBe('CANNOT_TARGET_MODERATOR');
+
+    // Moderator cannot perform owner-only actions (add/remove mods, transfer, delete)
+    const modAddByMod = await rooms.addModerator(guild, channelId, 'mod1', 'guest1');
+    expect(modAddByMod.ok).toBe(false);
+    if (!modAddByMod.ok) expect(modAddByMod.code).toBe('NOT_OWNER');
+
+    const transferByMod = await rooms.transferOwnership(guild, channelId, 'mod1', 'guest1');
+    expect(transferByMod.ok).toBe(false);
+    if (!transferByMod.ok) expect(transferByMod.code).toBe('NOT_OWNER');
+
+    const deleteByMod = await rooms.deleteRoom(guild, channelId, 'mod1');
+    expect(deleteByMod.ok).toBe(false);
+    if (!deleteByMod.ok) expect(deleteByMod.code).toBe('NOT_OWNER');
+
+    // Owner removing mod1 revokes their panel access
+    const removed = await rooms.removeModerator(guild, channelId, 'owner1', 'mod1');
+    expect(removed.ok && removed.room.moderatorUserIds).toEqual(['mod2']);
+    const afterRevoke = await rooms.toggleLock(guild, channelId, 'mod1');
+    expect(afterRevoke.ok).toBe(false);
+
+    // Owner banning mod2 strips their moderator status
+    const bannedMod2 = await rooms.banUser(guild, channelId, 'owner1', 'mod2');
+    expect(bannedMod2.ok && bannedMod2.room.moderatorUserIds).toEqual([]);
+    expect(bannedMod2.ok && bannedMod2.room.bannedUserIds).toContain('mod2');
+  });
 });

@@ -32,9 +32,25 @@ export type RoomActionErrorCode =
   | 'INVALID_NAME'
   | 'INVALID_LIMIT'
   | 'CANNOT_TARGET_OWNER'
+  | 'CANNOT_TARGET_MODERATOR'
+  | 'MODERATOR_LIMIT_REACHED'
+  | 'ALREADY_MODERATOR'
+  | 'NOT_MODERATOR'
   | 'TARGET_IS_BOT'
   | 'TARGET_ALREADY_HAS_ROOM'
   | 'DISCORD_API_ERROR';
+
+export function isRoomOwner(room: PrivateRoom, userId: string): boolean {
+  return room.ownerId === userId;
+}
+
+export function isRoomModerator(room: PrivateRoom, userId: string): boolean {
+  return room.moderatorUserIds.includes(userId);
+}
+
+export function canManageRoom(room: PrivateRoom, userId: string): boolean {
+  return isRoomOwner(room, userId) || isRoomModerator(room, userId);
+}
 
 export type RoomActionResult<T = PrivateRoom> =
   | { ok: true; room: T; extra?: string }
@@ -81,6 +97,29 @@ export class PrivateRoomService {
 
   getRoomByOwner(guildId: string, ownerId: string): Promise<PrivateRoom | null> {
     return this.repo.getRoomByOwner(guildId, ownerId);
+  }
+
+  getRoomsByModerator(guildId: string, userId: string): Promise<PrivateRoom[]> {
+    return this.repo.getRoomsByModerator(guildId, userId);
+  }
+
+  async findManagedRoom(
+    guildId: string,
+    userId: string,
+    activeVoiceChannelId?: string | null,
+  ): Promise<PrivateRoom | null> {
+    if (activeVoiceChannelId) {
+      const current = await this.getRoomByChannel(activeVoiceChannelId);
+      if (current && current.guildId === guildId && canManageRoom(current, userId)) {
+        return current;
+      }
+    }
+
+    const owned = await this.getRoomByOwner(guildId, userId);
+    if (owned) return owned;
+
+    const moderated = await this.getRoomsByModerator(guildId, userId);
+    return moderated[0] ?? null;
   }
 
   getAllRooms(): Promise<PrivateRoom[]> {
@@ -151,8 +190,33 @@ export class PrivateRoomService {
       ],
     });
 
+    for (const modId of room.moderatorUserIds) {
+      if (modId === room.ownerId || room.bannedUserIds.includes(modId)) continue;
+      overwrites.push({
+        id: modId,
+        type: OverwriteType.Member,
+        allow: [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.Connect,
+          PermissionFlagsBits.Speak,
+          PermissionFlagsBits.Stream,
+          PermissionFlagsBits.UseVAD,
+          PermissionFlagsBits.MuteMembers,
+          PermissionFlagsBits.DeafenMembers,
+          PermissionFlagsBits.MoveMembers,
+          PermissionFlagsBits.SendMessages,
+        ],
+      });
+    }
+
     for (const allowedId of room.allowedUserIds) {
-      if (allowedId === room.ownerId || room.bannedUserIds.includes(allowedId)) continue;
+      if (
+        allowedId === room.ownerId ||
+        room.moderatorUserIds.includes(allowedId) ||
+        room.bannedUserIds.includes(allowedId)
+      ) {
+        continue;
+      }
       overwrites.push({
         id: allowedId,
         type: OverwriteType.Member,
@@ -372,6 +436,7 @@ export class PrivateRoomService {
       isHidden: false,
       bannedUserIds: [],
       allowedUserIds: [],
+      moderatorUserIds: [],
       controlMessageId: null,
       expiresAt,
       createdAt: nowMs,
@@ -450,10 +515,11 @@ export class PrivateRoomService {
     return { ok: true, room: updated };
   }
 
-  private async resolveOwnedVoiceChannel(
+  private async resolveAuthorizedVoiceChannel(
     guild: Guild,
     channelId: string,
     actorId: string,
+    requiredAccess: 'owner' | 'manager',
   ): Promise<RoomActionResult<{ room: PrivateRoom; channel: VoiceChannel }>> {
     const room = await this.getRoomByChannel(channelId);
     if (!room || room.guildId !== guild.id) {
@@ -464,11 +530,19 @@ export class PrivateRoomService {
       };
     }
 
-    if (room.ownerId !== actorId) {
+    if (requiredAccess === 'owner' && !isRoomOwner(room, actorId)) {
       return {
         ok: false,
         code: 'NOT_OWNER',
-        message: `Bu odayı yalnızca oda sahibi (<@${room.ownerId}>) yönetebilir.`,
+        message: `Bu işlemi yalnızca oda sahibi (<@${room.ownerId}>) yapabilir.`,
+      };
+    }
+
+    if (requiredAccess === 'manager' && !canManageRoom(room, actorId)) {
+      return {
+        ok: false,
+        code: 'NOT_OWNER',
+        message: `Bu odayı yalnızca oda sahibi (<@${room.ownerId}>) veya oda moderatörleri yönetebilir.`,
       };
     }
 
@@ -515,12 +589,13 @@ export class PrivateRoomService {
       };
     }
 
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
+    const roleLabel = isRoomOwner(room, actorId) ? 'Oda sahibi' : 'Oda moderatörü';
     try {
-      await channel.setName(trimmed, `Oda sahibi (${actorId}) isim değiştirdi`);
+      await channel.setName(trimmed, `${roleLabel} (${actorId}) isim değiştirdi`);
     } catch (err) {
       logger.warn({ err, channelId }, 'Failed to rename voice channel');
       return {
@@ -547,12 +622,13 @@ export class PrivateRoomService {
       };
     }
 
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
+    const roleLabel = isRoomOwner(room, actorId) ? 'Oda sahibi' : 'Oda moderatörü';
     try {
-      await channel.setUserLimit(limit, `Oda sahibi (${actorId}) limit güncelledi`);
+      await channel.setUserLimit(limit, `${roleLabel} (${actorId}) limit güncelledi`);
     } catch (err) {
       logger.warn({ err, channelId }, 'Failed to update voice channel limit');
       return {
@@ -566,7 +642,7 @@ export class PrivateRoomService {
   }
 
   async toggleLock(guild: Guild, channelId: string, actorId: string): Promise<RoomActionResult> {
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
@@ -587,7 +663,7 @@ export class PrivateRoomService {
   }
 
   async toggleHidden(guild: Guild, channelId: string, actorId: string): Promise<RoomActionResult> {
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
@@ -613,18 +689,26 @@ export class PrivateRoomService {
     actorId: string,
     targetUserId: string,
   ): Promise<RoomActionResult> {
-    if (targetUserId === actorId) {
-      return {
-        ok: false,
-        code: 'CANNOT_TARGET_OWNER',
-        message: 'Zaten oda sahibisin, tüm izinlere sahipsin.',
-      };
-    }
-
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
+    if (targetUserId === room.ownerId) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_OWNER',
+        message: 'Oda sahibi zaten tüm izinlere sahip.',
+      };
+    }
+
+    if (targetUserId === actorId || isRoomModerator(room, targetUserId)) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_MODERATOR',
+        message: 'Bu üye zaten oda moderatörü ve tüm erişim izinlerine sahip.',
+      };
+    }
+
     const nextBanned = room.bannedUserIds.filter((id) => id !== targetUserId);
     const nextAllowed = room.allowedUserIds.includes(targetUserId)
       ? room.allowedUserIds
@@ -664,18 +748,35 @@ export class PrivateRoomService {
       };
     }
 
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
+    if (targetUserId === room.ownerId) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_OWNER',
+        message: 'Oda sahibini odadan çıkaramazsın.',
+      };
+    }
+
+    if (!isRoomOwner(room, actorId) && isRoomModerator(room, targetUserId)) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_MODERATOR',
+        message: 'Diğer oda moderatörlerini yalnızca oda sahibi çıkarabilir.',
+      };
+    }
+
     const nextAllowed = room.allowedUserIds.filter((id) => id !== targetUserId);
     const nextRoom: PrivateRoom = { ...room, allowedUserIds: nextAllowed };
+    const roleLabel = isRoomOwner(room, actorId) ? 'Oda sahibi' : 'Oda moderatörü';
 
     try {
       await this.syncDiscordOverwrites(channel, nextRoom);
       const member = await guild.members.fetch(targetUserId).catch(() => null);
       if (member?.voice.channelId === channelId) {
-        await member.voice.disconnect(`Oda sahibi (${actorId}) tarafından çıkarıldı`);
+        await member.voice.disconnect(`${roleLabel} (${actorId}) tarafından çıkarıldı`);
       }
     } catch (err) {
       logger.warn({ err, channelId }, 'Failed to kick user from room');
@@ -703,11 +804,28 @@ export class PrivateRoomService {
       };
     }
 
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
+    if (targetUserId === room.ownerId) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_OWNER',
+        message: 'Oda sahibini odadan engelleyemezsin.',
+      };
+    }
+
+    if (!isRoomOwner(room, actorId) && isRoomModerator(room, targetUserId)) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_MODERATOR',
+        message: 'Diğer oda moderatörlerini yalnızca oda sahibi engelleyebilir.',
+      };
+    }
+
     const nextAllowed = room.allowedUserIds.filter((id) => id !== targetUserId);
+    const nextModerators = room.moderatorUserIds.filter((id) => id !== targetUserId);
     const nextBanned = room.bannedUserIds.includes(targetUserId)
       ? room.bannedUserIds
       : [...room.bannedUserIds, targetUserId];
@@ -715,14 +833,16 @@ export class PrivateRoomService {
     const nextRoom: PrivateRoom = {
       ...room,
       allowedUserIds: nextAllowed,
+      moderatorUserIds: nextModerators,
       bannedUserIds: nextBanned,
     };
+    const roleLabel = isRoomOwner(room, actorId) ? 'Oda sahibi' : 'Oda moderatörü';
 
     try {
       await this.syncDiscordOverwrites(channel, nextRoom);
       const member = await guild.members.fetch(targetUserId).catch(() => null);
       if (member?.voice.channelId === channelId) {
-        await member.voice.disconnect(`Oda sahibi (${actorId}) tarafından engellendi`);
+        await member.voice.disconnect(`${roleLabel} (${actorId}) tarafından engellendi`);
       }
     } catch (err) {
       logger.warn({ err, channelId }, 'Failed to ban user from room');
@@ -742,7 +862,7 @@ export class PrivateRoomService {
     actorId: string,
     targetUserId: string,
   ): Promise<RoomActionResult> {
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
@@ -757,6 +877,107 @@ export class PrivateRoomService {
         ok: false,
         code: 'DISCORD_API_ERROR',
         message: 'Kullanıcının engeli kaldırılamadı.',
+      };
+    }
+
+    return { ok: true, room: await this.saveRoom(nextRoom) };
+  }
+
+  async addModerator(
+    guild: Guild,
+    channelId: string,
+    actorId: string,
+    targetUserId: string,
+  ): Promise<RoomActionResult> {
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'owner');
+    if (!resolved.ok) return resolved;
+
+    const { room, channel } = resolved.room;
+    if (targetUserId === room.ownerId) {
+      return {
+        ok: false,
+        code: 'CANNOT_TARGET_OWNER',
+        message: 'Oda sahibi zaten tüm yetkilere sahip.',
+      };
+    }
+
+    const targetMember = await guild.members.fetch(targetUserId).catch(() => null);
+    if (!targetMember || targetMember.user.bot) {
+      return {
+        ok: false,
+        code: 'TARGET_IS_BOT',
+        message: 'Botlar veya sunucuda olmayan üyeler oda moderatörü yapılamaz.',
+      };
+    }
+
+    if (room.moderatorUserIds.includes(targetUserId)) {
+      return {
+        ok: false,
+        code: 'ALREADY_MODERATOR',
+        message: `<@${targetUserId}> zaten bu odanın moderatörü.`,
+      };
+    }
+
+    if (room.moderatorUserIds.length >= ECONOMY_CONFIG.privateRooms.maxModerators) {
+      return {
+        ok: false,
+        code: 'MODERATOR_LIMIT_REACHED',
+        message: `Bir odada en fazla **${ECONOMY_CONFIG.privateRooms.maxModerators}** moderatör bulunabilir.`,
+      };
+    }
+
+    const nextRoom: PrivateRoom = {
+      ...room,
+      moderatorUserIds: [...room.moderatorUserIds, targetUserId],
+      bannedUserIds: room.bannedUserIds.filter((id) => id !== targetUserId),
+      allowedUserIds: room.allowedUserIds.filter((id) => id !== targetUserId),
+    };
+
+    try {
+      await this.syncDiscordOverwrites(channel, nextRoom);
+    } catch (err) {
+      logger.warn({ err, channelId }, 'Failed to add room moderator');
+      return {
+        ok: false,
+        code: 'DISCORD_API_ERROR',
+        message: 'Moderatör eklenirken Discord izinleri güncellenemedi.',
+      };
+    }
+
+    return { ok: true, room: await this.saveRoom(nextRoom) };
+  }
+
+  async removeModerator(
+    guild: Guild,
+    channelId: string,
+    actorId: string,
+    targetUserId: string,
+  ): Promise<RoomActionResult> {
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'owner');
+    if (!resolved.ok) return resolved;
+
+    const { room, channel } = resolved.room;
+    if (!room.moderatorUserIds.includes(targetUserId)) {
+      return {
+        ok: false,
+        code: 'NOT_MODERATOR',
+        message: `<@${targetUserId}> bu odanın moderatörü değil.`,
+      };
+    }
+
+    const nextRoom: PrivateRoom = {
+      ...room,
+      moderatorUserIds: room.moderatorUserIds.filter((id) => id !== targetUserId),
+    };
+
+    try {
+      await this.syncDiscordOverwrites(channel, nextRoom);
+    } catch (err) {
+      logger.warn({ err, channelId }, 'Failed to remove room moderator');
+      return {
+        ok: false,
+        code: 'DISCORD_API_ERROR',
+        message: 'Moderatör çıkarılırken Discord izinleri güncellenemedi.',
       };
     }
 
@@ -795,11 +1016,12 @@ export class PrivateRoomService {
       };
     }
 
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'owner');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;
     const nextBanned = room.bannedUserIds.filter((id) => id !== newOwnerId);
+    const nextModerators = room.moderatorUserIds.filter((id) => id !== newOwnerId);
     const nextAllowed = room.allowedUserIds.includes(actorId)
       ? room.allowedUserIds
       : [...room.allowedUserIds, actorId];
@@ -808,6 +1030,7 @@ export class PrivateRoomService {
       ...room,
       ownerId: newOwnerId,
       bannedUserIds: nextBanned,
+      moderatorUserIds: nextModerators,
       allowedUserIds: nextAllowed.filter((id) => id !== newOwnerId),
     };
 
@@ -830,7 +1053,7 @@ export class PrivateRoomService {
     channelId: string,
     actorId: string,
   ): Promise<RoomActionResult<PrivateRoom>> {
-    const resolved = await this.resolveOwnedVoiceChannel(guild, channelId, actorId);
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'owner');
     if (!resolved.ok) return resolved;
 
     const { room, channel } = resolved.room;

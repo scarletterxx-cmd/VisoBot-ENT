@@ -102,6 +102,10 @@ export function buildRoomControlPanel(
   const lockLabel = room.isLocked ? '🔒 Kilitli' : '🔓 Açık';
   const visibilityLabel = room.isHidden ? '🙈 Gizli' : '👁️ Herkese Açık';
   const limitLabel = room.userLimit === 0 ? 'Limitsiz' : `${room.userLimit} kişi`;
+  const moderatorLabel =
+    room.moderatorUserIds.length > 0
+      ? room.moderatorUserIds.map((id) => `<@${id}>`).join(', ')
+      : '`Yok`';
 
   const headerLines = [
     `## 🎛️ Özel Oda Kontrol Paneli`,
@@ -128,9 +132,10 @@ export function buildRoomControlPanel(
       new TextDisplayBuilder().setContent(
         [
           `> 👑 **Oda Sahibi:** <@${room.ownerId}>`,
+          `> 🛡️ **Moderatörler (${room.moderatorUserIds.length}/${ECONOMY_CONFIG.privateRooms.maxModerators}):** ${moderatorLabel}`,
           `> 🏷️ **Oda İsmi:** \`${room.channelName}\``,
           `> 📊 **Durum:** ${lockLabel}  •  ${visibilityLabel}  •  👥 **Limit:** \`${limitLabel}\``,
-          `> 🛡️ **Özel İzinli:** \`${room.allowedUserIds.length}\`  •  🚫 **Engellenen:** \`${room.bannedUserIds.length}\``,
+          `> 🔑 **Özel İzinli:** \`${room.allowedUserIds.length}\`  •  🚫 **Engellenen:** \`${room.bannedUserIds.length}\``,
           `> ⏳ **Bitiş Süresi:** <t:${expiresUnix}:R> (<t:${expiresUnix}:f>)`,
         ].join('\n'),
       ),
@@ -178,6 +183,11 @@ export function buildRoomControlPanel(
           .setEmoji('🚫')
           .setStyle(ButtonStyle.Danger),
         new ButtonBuilder()
+          .setCustomId(`oda:modmenu:${room.channelId}`)
+          .setLabel('Moderatörler')
+          .setEmoji('🛡️')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
           .setCustomId(`oda:transfer:${room.channelId}`)
           .setLabel('Sahipliği Devret')
           .setEmoji('👑')
@@ -191,7 +201,7 @@ export function buildRoomControlPanel(
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Bu panel yalnızca oda sahibi tarafından kullanılabilir. Süre uzatmak için: `/oda uzat`',
+        '-# Bu panel oda sahibi ve moderatörleri tarafından kullanılabilir. Moderatör yönetimi, devir ve silme yalnızca oda sahibine aittir. Süre uzatmak için: `/oda uzat`',
       ),
     );
 
@@ -260,6 +270,66 @@ export function buildRoomBanPickerCard(
               value: item.id,
               description: `Kullanıcı ID: ${item.id}`,
               emoji: '🔓',
+            })),
+          ),
+      ),
+    );
+  }
+
+  return container;
+}
+
+export function buildRoomModeratorPickerCard(
+  room: PrivateRoom,
+  modLabels: Array<{ id: string; label: string }>,
+): ContainerBuilder {
+  const maxMods = ECONOMY_CONFIG.privateRooms.maxModerators;
+  const modMentions =
+    modLabels.length > 0 ? modLabels.map((m) => `<@${m.id}>`).join(', ') : '`Henüz moderatör yok`';
+
+  const container = new ContainerBuilder()
+    .setAccentColor(UI_COLORS.brand)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🛡️ Loca Moderatör Yönetimi'))
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          'Moderatörler; **isim, limit, kilit/gizlilik** ve **kullanıcı ekleme/çıkarma/engelleme** işlemlerini kontrol panelinden yönetebilir.',
+          '-# Moderatör ekleme/çıkarma, sahipliği devretme ve odayı silme yalnızca oda sahibine aittir.',
+          '',
+          `> 🛡️ **Mevcut Moderatörler (${modLabels.length}/${maxMods}):** ${modMentions}`,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId(`oda-select:mod_add:${room.channelId}`)
+          .setPlaceholder(
+            modLabels.length >= maxMods
+              ? `Moderatör limiti doldu (${maxMods}/${maxMods})`
+              : 'Moderatör olarak eklenecek kullanıcıyı seç',
+          )
+          .setMinValues(1)
+          .setMaxValues(1)
+          .setDisabled(modLabels.length >= maxMods),
+      ),
+    );
+
+  if (modLabels.length > 0) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`oda-select:mod_remove:${room.channelId}`)
+          .setPlaceholder('Moderatörlükten çıkarılacak kullanıcıyı seç')
+          .setMinValues(1)
+          .setMaxValues(1)
+          .addOptions(
+            modLabels.slice(0, 25).map((item) => ({
+              label: item.label.slice(0, 100),
+              value: item.id,
+              description: `Kullanıcı ID: ${item.id}`,
+              emoji: '❌',
             })),
           ),
       ),
@@ -368,10 +438,10 @@ export function buildRoomInfoGuideCard(
       new TextDisplayBuilder().setContent(
         [
           `**💎 ${ECONOMY_CONFIG.currencyName} & Rep Nasıl Kazanılır?**`,
-          `• \`/gunluk\` — Her gün **+1 ${ECONOMY_CONFIG.currencyName}** *(7. günde +2 bonus)*`,
+          `• \`/gunluk\` — Her gün **+${ECONOMY_CONFIG.daily.basePoints} ${ECONOMY_CONFIG.currencyName}** *(7. günde +${ECONOMY_CONFIG.daily.milestoneBonusPoints} bonus)*`,
           `• \`/rep\` veya mesaja \`+1\` / \`+rep\` / \`teşekkür\` yanıtı — **+1 Rep** & **+${settings.repRewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
-          `• **Happy Hour** — Sohbette 1 dk içinde 5 farklı kişi yazarsa başlar; yazanlara **+${ECONOMY_CONFIG.happyHour.rewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
-          `• **Sayı Tahmini Etkinliği** — Etkinlik sohbetinde gizli sayıyı ilk bilen **+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}** kazanır`,
+          `• **Tatlı Saat** — Sohbette aynı dakika içinde ${ECONOMY_CONFIG.happyHour.triggerUniqueUsers} kişi konuşursa %${ECONOMY_CONFIG.happyHour.triggerChancePercent} şansla başlar; yazanlara **+${ECONOMY_CONFIG.happyHour.rewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
+          `• **Sayı Tahmini & Hızlı Etkinlikler** — Etkinlik sohbetinde kazananlar **+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}** kazanır`,
         ].join('\n'),
       ),
     )
@@ -382,6 +452,7 @@ export function buildRoomInfoGuideCard(
           `**🎛️ Oda Özellikleri**`,
           `• Odalar **boş kalsa bile süresi dolana kadar silinmez**; aynı anda 1 oda sahibi olabilirsin.`,
           `• Panelden isim, limit, kilit, gizlilik, kullanıcı ekleme/çıkarma/engelleme ve devir işlemlerini tek tıkla yönetebilirsin.`,
+          `• **Loca Moderatörü** ekleyerek güvendiğin arkadaşlarının da kontrol panelini yönetmesini sağlayabilirsin.`,
         ].join('\n'),
       ),
     )

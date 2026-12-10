@@ -77,7 +77,9 @@ export const odaCommand: SlashCommand = {
         ),
     )
     .addSubcommand((sub) =>
-      sub.setName('panel').setDescription('Aktif özel odanın kontrol panelini açar'),
+      sub
+        .setName('panel')
+        .setDescription('Sahibi veya moderatörü olduğun özel odanın kontrol panelini açar'),
     )
     .addSubcommand((sub) =>
       sub
@@ -159,12 +161,17 @@ export const odaCommand: SlashCommand = {
     }
 
     if (sub === 'panel') {
-      const room = await client.rooms.getRoomByOwner(interaction.guildId, interaction.user.id);
+      const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+      const room = await client.rooms.findManagedRoom(
+        interaction.guildId,
+        interaction.user.id,
+        member?.voice.channelId,
+      );
       if (!room) {
         const card = buildInfoCard({
           title: 'ℹ️ Aktif Odan Yok',
           description:
-            'Henüz aktif bir özel odan yok. Açmak için `/oda ac` komutunu kullanabilirsin.',
+            'Henüz sahibi veya moderatörü olduğun aktif bir özel oda yok. Açmak için `/oda ac` komutunu kullanabilirsin.',
           color: UI_COLORS.amber,
         });
         await interaction.reply(v2Payload(card, true));
@@ -185,8 +192,9 @@ export const odaCommand: SlashCommand = {
         return;
       }
 
+      const owner = await client.users.fetch(room.ownerId).catch(() => null);
       await interaction.reply(
-        v2Payload(buildRoomControlPanel(room, interaction.user.displayAvatarURL()), true),
+        v2Payload(buildRoomControlPanel(room, owner?.displayAvatarURL()), true),
       );
       return;
     }

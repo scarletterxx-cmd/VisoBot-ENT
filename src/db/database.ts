@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS private_rooms (
   is_hidden INTEGER NOT NULL DEFAULT 0,
   banned_user_ids TEXT NOT NULL DEFAULT '[]',
   allowed_user_ids TEXT NOT NULL DEFAULT '[]',
+  moderator_user_ids TEXT NOT NULL DEFAULT '[]',
   control_message_id TEXT,
   expires_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
@@ -290,6 +291,7 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'guild_settings', 'weekly_role_id', 'TEXT');
   ensureColumn(db, 'guild_settings', 'weekly_reward_points', 'INTEGER NOT NULL DEFAULT 25');
   ensureColumn(db, 'guild_settings', 'last_weekly_summary_week', 'TEXT');
+  ensureColumn(db, 'private_rooms', 'moderator_user_ids', "TEXT NOT NULL DEFAULT '[]'");
 
   return db;
 }
