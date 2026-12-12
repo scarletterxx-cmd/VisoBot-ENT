@@ -3,6 +3,7 @@ import type { VisoClient } from '../../client/VisoClient.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildGazetteEditionCard } from '../../utils/gazetteUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import { resolveDisplayNames } from '../../utils/userNames.js';
 
 export const gazeteCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -22,12 +23,13 @@ export const gazeteCommand: SlashCommand = {
 
     const client = interaction.client as VisoClient;
     const edition = await client.gazette.buildEdition(interaction.guildId);
-    const card = buildGazetteEditionCard({ edition, isPreview: true });
+    const userIds = edition.awards.flatMap((a) =>
+      a.secondaryUserId ? [a.primaryUserId, a.secondaryUserId] : [a.primaryUserId],
+    );
+    const displayNames = await resolveDisplayNames(client, interaction.guild, userIds);
+    const card = buildGazetteEditionCard({ edition, isPreview: true, displayNames });
 
-    await interaction.reply({
-      ...v2Payload(card),
-      allowedMentions: { users: [], roles: [] },
-    });
+    await interaction.reply(v2Payload(card));
   },
 };
 

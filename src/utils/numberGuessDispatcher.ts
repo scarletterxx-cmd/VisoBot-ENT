@@ -102,8 +102,10 @@ export async function launchNumberGuessRound(
           endsAtMs: started.round.endsAtMs,
           mentionRoleId: settings.eventRoleId,
         }),
+        false,
+        { allowNotifications: Boolean(settings.eventRoleId) },
       ),
-      allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { roles: [] },
+      allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { parse: [] },
     });
   } catch (err) {
     logger.warn({ err, channelId }, 'Failed to post number guess start card');
@@ -203,8 +205,10 @@ export async function launchQuickEventRound(
           buildQuickEventStartCard(started.round, {
             mentionRoleId: settings.eventRoleId,
           }),
+          false,
+          { allowNotifications: Boolean(settings.eventRoleId) },
         ),
-        allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { roles: [] },
+        allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { parse: [] },
       })
       .catch((err: unknown) => {
         logger.warn({ err, channelId }, 'Failed to post quick event start card');

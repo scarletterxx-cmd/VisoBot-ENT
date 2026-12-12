@@ -54,7 +54,7 @@ export const guildMemberUpdateEvent: BotEvent<Events.GuildMemberUpdate> = {
       });
 
       await channel.send({
-        ...v2Payload(card),
+        ...v2Payload(card, false, { allowNotifications: true }),
         allowedMentions: { users: [newMember.id] },
       });
     } catch (err) {

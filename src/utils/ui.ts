@@ -41,13 +41,24 @@ export const UI_COLORS = {
   purple: 0x9b59b6,
 } as const;
 
-export function v2Payload(container: ContainerBuilder, ephemeral = false) {
+export function v2Payload(
+  container: ContainerBuilder,
+  ephemeral = false,
+  options?: { allowNotifications?: boolean },
+) {
   return {
     components: [container],
     flags: ephemeral
       ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
-      : MessageFlags.IsComponentsV2,
-    allowedMentions: { parse: [] } as MessageMentionOptions,
+      : options?.allowNotifications
+        ? MessageFlags.IsComponentsV2
+        : MessageFlags.IsComponentsV2 | MessageFlags.SuppressNotifications,
+    allowedMentions: {
+      parse: [],
+      users: [],
+      roles: [],
+      repliedUser: false,
+    } as MessageMentionOptions,
   };
 }
 
@@ -335,6 +346,7 @@ export function buildProfileCard(params: {
   recentTransactions: PointTransactionEntry[];
   tagCounts: Partial<Record<RepTagKey, number>>;
   activeTab: 'reps' | 'points';
+  displayNames?: Record<string, string>;
 }): ContainerBuilder {
   const rank = getRepRank(params.profile.repCount);
   const nextRank = getNextRepRank(params.profile.repCount);
@@ -360,7 +372,7 @@ export function buildProfileCard(params: {
 
   const headerLines = [
     `## ${rank.emoji} ${params.username}`,
-    `**${rank.title}**  •  <@${params.profile.userId}>`,
+    `**${rank.title}**`,
     rankProgressLine,
   ];
 
@@ -407,7 +419,10 @@ export function buildProfileCard(params: {
             const unix = Math.floor(entry.createdAt / 1000);
             const tagBadge = entry.tag ? `${REP_TAGS[entry.tag].emoji} ` : '⭐ ';
             const reasonText = entry.reason ? ` — *${entry.reason}*` : '';
-            return `> ${tagBadge}<@${entry.fromUserId}> • <t:${unix}:R>${reasonText}`;
+            const giverLabel = params.displayNames?.[entry.fromUserId]
+              ? `**${params.displayNames[entry.fromUserId]}**`
+              : `Üye (${entry.fromUserId.slice(-4)})`;
+            return `> ${tagBadge}${giverLabel} • <t:${unix}:R>${reasonText}`;
           })
         : ['-# Henüz rep alınmamış. Sohbette yardım ederek veya `/rep` ile kazanabilirsin!'];
 
@@ -559,6 +574,7 @@ export interface LeaderboardCardOptions {
   leaderAvatarUrl?: string;
   viewerUserId?: string;
   guildName?: string;
+  displayNames?: Record<string, string>;
 }
 
 export function buildLeaderboardCard(
@@ -571,6 +587,8 @@ export function buildLeaderboardCard(
     `## 🏆 ${meta.title}`,
     options.guildName ? `**${options.guildName}** • ${meta.subtitle}` : meta.subtitle,
   ];
+  const formatName = (userId: string) =>
+    `**${options.displayNames?.[userId] ?? `Üye (${userId.slice(-4)})`}**`;
 
   const container = new ContainerBuilder().setAccentColor(meta.color);
 
@@ -582,7 +600,7 @@ export function buildLeaderboardCard(
           new TextDisplayBuilder().setContent(
             [
               ...headerLines,
-              `👑 **Lider:** <@${leader.userId}> — ${meta.formatValue(leader)}`,
+              `👑 **Lider:** ${formatName(leader.userId)} — ${meta.formatValue(leader)}`,
             ].join('\n'),
           ),
         )
@@ -611,7 +629,7 @@ export function buildLeaderboardCard(
       const isViewer = options.viewerUserId && entry.userId === options.viewerUserId;
       const viewerTag = isViewer ? '  ◀️ **Sen**' : '';
       const prefix = isPodium ? '> ' : '';
-      return `${prefix}${badge} <@${entry.userId}> — ${meta.formatValue(entry)}${viewerTag}`;
+      return `${prefix}${badge} ${formatName(entry.userId)} — ${meta.formatValue(entry)}${viewerTag}`;
     };
 
     const podiumBlock = `**👑 Podyum • İlk 3**\n${podium.map((e, i) => formatRow(e, i, true)).join('\n')}`;

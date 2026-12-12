@@ -2,6 +2,7 @@ import { SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import { resolveDisplayNames } from '../../utils/userNames.js';
 import { buildWeeklyChampionsCard } from '../../utils/weeklyUi.js';
 
 export const haftaninYildizlariCommand: SlashCommand = {
@@ -26,16 +27,22 @@ export const haftaninYildizlariCommand: SlashCommand = {
       client.weekly.getStandings(interaction.guildId),
     ]);
 
+    const allUserIds = [
+      ...standings.messages,
+      ...standings.voiceMinutes,
+      ...standings.repCount,
+      ...standings.eventWins,
+    ].map((e) => e.userId);
+    const displayNames = await resolveDisplayNames(client, interaction.guild, allUserIds);
+
     const card = buildWeeklyChampionsCard({
       standings,
       rewardPoints: settings.weeklyRewardPoints,
       isFinalAnnouncement: false,
+      displayNames,
     });
 
-    await interaction.reply({
-      ...v2Payload(card),
-      allowedMentions: { users: [] },
-    });
+    await interaction.reply(v2Payload(card));
   },
 };
 

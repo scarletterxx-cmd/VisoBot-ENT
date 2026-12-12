@@ -4,6 +4,7 @@ import { ECONOMY_CONFIG } from '../../config/economy.js';
 import type { LeaderboardCategory } from '../../services/engagementService.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildInfoCard, buildLeaderboardCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import { resolveDisplayNames } from '../../utils/userNames.js';
 
 export const siralamaCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -36,16 +37,24 @@ export const siralamaCommand: SlashCommand = {
     const category = (interaction.options.getString('kategori') ?? 'rep') as LeaderboardCategory;
     const client = interaction.client as VisoClient;
     const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
-    const leaderAvatarUrl = entries[0]
-      ? await client.users
-          .fetch(entries[0].userId)
-          .then((u) => u.displayAvatarURL())
-          .catch(() => undefined)
-      : undefined;
+    const [leaderAvatarUrl, displayNames] = await Promise.all([
+      entries[0]
+        ? client.users
+            .fetch(entries[0].userId)
+            .then((u) => u.displayAvatarURL())
+            .catch(() => undefined)
+        : Promise.resolve(undefined),
+      resolveDisplayNames(
+        client,
+        interaction.guild,
+        entries.map((e) => e.userId),
+      ),
+    ]);
     const card = buildLeaderboardCard(category, entries, {
       leaderAvatarUrl,
       viewerUserId: interaction.user.id,
       guildName: interaction.guild?.name,
+      displayNames,
     });
 
     await interaction.reply(v2Payload(card));

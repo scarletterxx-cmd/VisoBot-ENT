@@ -33,6 +33,7 @@ import {
   UI_COLORS,
   v2Payload,
 } from '../utils/ui.js';
+import { resolveDisplayNames } from '../utils/userNames.js';
 import { buildVoiceConfigCard } from '../utils/voiceUi.js';
 import { buildWeeklyConfigCard } from '../utils/weeklyUi.js';
 import { buildWelcomeConfigCard } from '../utils/welcomeUi.js';
@@ -120,20 +121,29 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     const category: LeaderboardCategory =
       arg1 === 'visopuan' || arg1 === 'seri' || arg1 === 'ses' ? arg1 : 'rep';
     const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
-    const leaderAvatarUrl = entries[0]
-      ? await client.users
-          .fetch(entries[0].userId)
-          .then((u) => u.displayAvatarURL())
-          .catch(() => undefined)
-      : undefined;
+    const [leaderAvatarUrl, displayNames] = await Promise.all([
+      entries[0]
+        ? client.users
+            .fetch(entries[0].userId)
+            .then((u) => u.displayAvatarURL())
+            .catch(() => undefined)
+        : Promise.resolve(undefined),
+      resolveDisplayNames(
+        client,
+        interaction.guild,
+        entries.map((e) => e.userId),
+      ),
+    ]);
     await interaction.update({
       components: [
         buildLeaderboardCard(category, entries, {
           leaderAvatarUrl,
           viewerUserId: interaction.user.id,
           guildName: interaction.guild?.name,
+          displayNames,
         }),
       ],
+      allowedMentions: { parse: [], users: [], roles: [] },
     });
     return;
   }
@@ -159,6 +169,12 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       client.engagement.getRepTagCounts(interaction.guildId, targetUser.id),
     ]);
 
+    const displayNames = await resolveDisplayNames(
+      client,
+      interaction.guild,
+      recentReps.map((r) => r.fromUserId),
+    );
+
     const card = buildProfileCard({
       username: targetUser.displayName,
       avatarUrl: targetUser.displayAvatarURL(),
@@ -167,12 +183,16 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       recentTransactions,
       tagCounts,
       activeTab: tab,
+      displayNames,
     });
 
     if (isPreview) {
       await interaction.reply(v2Payload(card, true));
     } else {
-      await interaction.update({ components: [card] });
+      await interaction.update({
+        components: [card],
+        allowedMentions: { parse: [], users: [], roles: [] },
+      });
     }
     return;
   }

@@ -12,6 +12,7 @@ import {
   buildGazettePersonalReportCard,
 } from '../utils/gazetteUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
+import { resolveDisplayNames } from '../utils/userNames.js';
 
 const TONE_CYCLE: readonly GazetteTone[] = ['magazin', 'resmi', 'kaos'];
 
@@ -41,8 +42,15 @@ export async function handleGazetteButton(interaction: ButtonInteraction): Promi
 
     if (action === 'refresh') {
       const edition = await client.gazette.buildEdition(interaction.guildId, weekKey);
-      const card = buildGazetteEditionCard({ edition, isPreview: true });
-      await interaction.update({ components: [card] });
+      const userIds = edition.awards.flatMap((a) =>
+        a.secondaryUserId ? [a.primaryUserId, a.secondaryUserId] : [a.primaryUserId],
+      );
+      const displayNames = await resolveDisplayNames(client, interaction.guild, userIds);
+      const card = buildGazetteEditionCard({ edition, isPreview: true, displayNames });
+      await interaction.update({
+        components: [card],
+        allowedMentions: { parse: [], users: [], roles: [] },
+      });
       return true;
     }
 
@@ -63,11 +71,12 @@ export async function handleGazetteButton(interaction: ButtonInteraction): Promi
 
   if (action === 'preview') {
     const edition = await client.gazette.buildEdition(interaction.guildId);
-    const card = buildGazetteEditionCard({ edition, isPreview: true });
-    await interaction.reply({
-      ...v2Payload(card, true),
-      allowedMentions: { users: [], roles: [] },
-    });
+    const userIds = edition.awards.flatMap((a) =>
+      a.secondaryUserId ? [a.primaryUserId, a.secondaryUserId] : [a.primaryUserId],
+    );
+    const displayNames = await resolveDisplayNames(client, interaction.guild, userIds);
+    const card = buildGazetteEditionCard({ edition, isPreview: true, displayNames });
+    await interaction.reply(v2Payload(card, true));
     return true;
   }
 

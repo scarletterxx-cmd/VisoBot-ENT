@@ -14,6 +14,7 @@ import { buildGazetteEditionCard } from '../utils/gazetteUi.js';
 import { logger } from '../utils/logger.js';
 import { formatMinutesTr, getZonedWeekContext } from '../utils/time.js';
 import { v2Payload } from '../utils/ui.js';
+import { resolveDisplayNames } from '../utils/userNames.js';
 import type { EngagementService } from './engagementService.js';
 import { isEligibleVoiceState } from './voiceActivityService.js';
 
@@ -829,16 +830,26 @@ export class GazetteService {
       }
     }
 
+    const guild = client.guilds?.cache?.get(guildId) ?? null;
+    const displayNames = !config.mentionWinners
+      ? await resolveDisplayNames(client, guild, uniqueWinnerIds)
+      : undefined;
+
     const card = buildGazetteEditionCard({
       edition,
       isPreview: false,
       rewardsDistributed: distributeRewards && rewardPoints > 0 && rewardedUserIds.length > 0,
+      ...(displayNames ? { displayNames } : {}),
     });
+
+    const shouldNotify =
+      (config.mentionWinners && uniqueWinnerIds.length > 0) || Boolean(config.mentionRoleId);
 
     try {
       await channel.send({
-        ...v2Payload(card),
+        ...v2Payload(card, false, { allowNotifications: shouldNotify }),
         allowedMentions: {
+          parse: [],
           users: config.mentionWinners ? uniqueWinnerIds : [],
           roles: config.mentionRoleId ? [config.mentionRoleId] : [],
         },

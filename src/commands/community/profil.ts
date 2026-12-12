@@ -2,6 +2,7 @@ import { SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildInfoCard, buildProfileCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import { resolveDisplayNames } from '../../utils/userNames.js';
 
 export const profilCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -41,6 +42,12 @@ export const profilCommand: SlashCommand = {
       client.engagement.getRepTagCounts(interaction.guildId, target.id),
     ]);
 
+    const displayNames = await resolveDisplayNames(
+      client,
+      interaction.guild,
+      recentReps.map((r) => r.fromUserId),
+    );
+
     const card = buildProfileCard({
       username: target.displayName,
       avatarUrl: target.displayAvatarURL(),
@@ -49,6 +56,7 @@ export const profilCommand: SlashCommand = {
       recentTransactions,
       tagCounts,
       activeTab: 'reps',
+      displayNames,
     });
 
     await interaction.reply(v2Payload(card));

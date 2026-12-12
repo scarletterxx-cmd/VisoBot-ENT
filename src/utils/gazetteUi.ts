@@ -37,9 +37,17 @@ export function buildGazetteEditionCard(params: {
   edition: GazetteEdition;
   isPreview: boolean;
   rewardsDistributed?: boolean;
+  displayNames?: Record<string, string>;
 }): ContainerBuilder {
-  const { edition, isPreview, rewardsDistributed } = params;
+  const { edition, isPreview, rewardsDistributed, displayNames } = params;
   const { config, awards, summary, customStories } = edition;
+  const usePlainNames = Boolean(displayNames && (isPreview || !config.mentionWinners));
+  const formatHeadline = (headline: string): string => {
+    if (!usePlainNames || !displayNames) return headline;
+    return headline.replace(/<@(\d+)>/g, (_m, id: string) =>
+      displayNames[id] ? `**${displayNames[id]}**` : `Üye (${id.slice(-4)})`,
+    );
+  };
   const toneMeta = GAZETTE_TONE_LABELS[config.tone];
   const weekdayLabel = GAZETTE_WEEKDAY_LABELS[config.publishWeekday] ?? 'Pazar';
   const hourLabel = `${String(config.publishHour).padStart(2, '0')}:00`;
@@ -77,7 +85,7 @@ export function buildGazetteEditionCard(params: {
 
   if (awards.length > 0) {
     const awardBlocks = awards.map(
-      (award) => `**${award.emoji} ${award.title}**\n> ${award.headline}`,
+      (award) => `**${award.emoji} ${award.title}**\n> ${formatHeadline(award.headline)}`,
     );
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(awardBlocks.join('\n\n')),

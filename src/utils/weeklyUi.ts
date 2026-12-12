@@ -24,6 +24,7 @@ function formatCategoryBlock(
   title: string,
   entries: WeeklyUserStats[],
   formatMetric: (entry: WeeklyUserStats) => string,
+  displayNames?: Record<string, string>,
 ): string {
   if (entries.length === 0) {
     return `**${title}**\n> -# Bu hafta henüz kayıt yok.`;
@@ -32,7 +33,10 @@ function formatCategoryBlock(
   const rows = entries.map((entry, idx) => {
     const medal = MEDALS[idx] ?? `\`#${idx + 1}\``;
     const prefix = idx === 0 ? '> 👑 ' : '> ';
-    return `${prefix}${medal} <@${entry.userId}> — ${formatMetric(entry)}`;
+    const userLabel = displayNames?.[entry.userId]
+      ? `**${displayNames[entry.userId]}**`
+      : `<@${entry.userId}>`;
+    return `${prefix}${medal} ${userLabel} — ${formatMetric(entry)}`;
   });
 
   return `**${title}**\n${rows.join('\n')}`;
@@ -44,9 +48,16 @@ export function buildWeeklyChampionsCard(params: {
   isFinalAnnouncement?: boolean;
   rewardsDistributed?: boolean;
   mentionRoleId?: string | null;
+  displayNames?: Record<string, string>;
 }): ContainerBuilder {
-  const { standings, rewardPoints, isFinalAnnouncement, rewardsDistributed, mentionRoleId } =
-    params;
+  const {
+    standings,
+    rewardPoints,
+    isFinalAnnouncement,
+    rewardsDistributed,
+    mentionRoleId,
+    displayNames,
+  } = params;
 
   const rolePrefix = isFinalAnnouncement && mentionRoleId ? `<@&${mentionRoleId}>\n` : '';
   const heading = isFinalAnnouncement
@@ -60,17 +71,29 @@ export function buildWeeklyChampionsCard(params: {
     : `Her Pazar saat **21:00**'da 4 kategorinin liderleri **+${rewardPoints} ${ECONOMY_CONFIG.currencyName}** kazanır!`;
 
   const blocks = [
-    formatCategoryBlock('💬 Mesaj Şampiyonu', standings.messages, (e) => `\`${e.messages} mesaj\``),
+    formatCategoryBlock(
+      '💬 Mesaj Şampiyonu',
+      standings.messages,
+      (e) => `\`${e.messages} mesaj\``,
+      displayNames,
+    ),
     formatCategoryBlock(
       '🎙️ Ses Şampiyonu',
       standings.voiceMinutes,
       (e) => `\`${formatMinutesTr(e.voiceMinutes)}\``,
+      displayNames,
     ),
-    formatCategoryBlock('⭐ Rep Şampiyonu', standings.repCount, (e) => `\`${e.repCount} rep\``),
+    formatCategoryBlock(
+      '⭐ Rep Şampiyonu',
+      standings.repCount,
+      (e) => `\`${e.repCount} rep\``,
+      displayNames,
+    ),
     formatCategoryBlock(
       '🎪 Etkinlik Şampiyonu',
       standings.eventWins,
       (e) => `\`${e.eventWins} zafer\``,
+      displayNames,
     ),
   ];
 
