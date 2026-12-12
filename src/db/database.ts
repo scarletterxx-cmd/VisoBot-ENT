@@ -252,6 +252,48 @@ CREATE TABLE IF NOT EXISTS gazette_weekly_pairs (
 
 CREATE INDEX IF NOT EXISTS idx_gazette_pairs_week
   ON gazette_weekly_pairs (guild_id, week_key, score DESC);
+
+CREATE TABLE IF NOT EXISTS blind_buddy_configs (
+  guild_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  channel_id TEXT,
+  reward_points INTEGER NOT NULL DEFAULT 40,
+  pair_weekday INTEGER NOT NULL DEFAULT 1,
+  pair_hour INTEGER NOT NULL DEFAULT 18,
+  last_paired_week TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS blind_buddy_weeks (
+  guild_id TEXT NOT NULL,
+  week_key TEXT NOT NULL,
+  signup_user_ids TEXT NOT NULL DEFAULT '[]',
+  pairs_json TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, week_key)
+);
+
+CREATE TABLE IF NOT EXISTS vibe_check_configs (
+  guild_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  channel_id TEXT,
+  hour INTEGER NOT NULL DEFAULT 21,
+  minute INTEGER NOT NULL DEFAULT 30,
+  reward_points INTEGER NOT NULL DEFAULT 3,
+  last_posted_day TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vibe_check_days (
+  guild_id TEXT NOT NULL,
+  day_key TEXT NOT NULL,
+  channel_id TEXT,
+  message_id TEXT,
+  votes_json TEXT NOT NULL DEFAULT '{}',
+  rewarded_user_ids TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, day_key)
+);
 `;
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {

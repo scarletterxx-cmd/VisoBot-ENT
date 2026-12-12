@@ -4,6 +4,7 @@ import { VisoClient } from '../src/client/VisoClient.js';
 import { createDatabase } from '../src/db/database.js';
 import { SqliteRepository } from '../src/db/sqliteRepository.js';
 import { loadCommands } from '../src/handlers/commandHandler.js';
+import { BlindBuddyService } from '../src/services/blindBuddyService.js';
 import { EngagementService } from '../src/services/engagementService.js';
 import { GazetteService } from '../src/services/gazetteService.js';
 import { HappyHourService } from '../src/services/happyHourService.js';
@@ -12,6 +13,7 @@ import { PrivateRoomService } from '../src/services/privateRoomService.js';
 import { QuickEventService } from '../src/services/quickEventService.js';
 import { ShopService } from '../src/services/shopService.js';
 import { StarboardService } from '../src/services/starboardService.js';
+import { VibeCheckService } from '../src/services/vibeCheckService.js';
 import { VoiceActivityService } from '../src/services/voiceActivityService.js';
 import { WeeklyChampionsService } from '../src/services/weeklyChampionsService.js';
 
@@ -28,6 +30,8 @@ describe('loadCommands', () => {
     const starboard = new StarboardService(repo, engagement);
     const weekly = new WeeklyChampionsService(repo, engagement);
     const gazette = new GazetteService(repo, engagement);
+    const blindBuddy = new BlindBuddyService(repo, engagement);
+    const vibeCheck = new VibeCheckService(repo, engagement);
     const client = new VisoClient(
       { intents: [GatewayIntentBits.Guilds] },
       engagement,
@@ -40,11 +44,13 @@ describe('loadCommands', () => {
       starboard,
       weekly,
       gazette,
+      blindBuddy,
+      vibeCheck,
     );
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(23);
+    expect(commands.length).toBeGreaterThanOrEqual(27);
     for (const name of [
       'ping',
       'rep',
@@ -61,6 +67,10 @@ describe('loadCommands', () => {
       'haftalık-ayar',
       'gazete',
       'gazete-ayar',
+      'eslesme',
+      'eslesme-ayar',
+      'vibe',
+      'vibe-ayar',
       'oda',
       'oda-ayar',
       'etkinlik',
@@ -84,6 +94,8 @@ describe('loadCommands', () => {
     voiceActivity.dispose();
     weekly.dispose();
     gazette.dispose();
+    blindBuddy.dispose();
+    vibeCheck.dispose();
     await client.destroy();
     await repo.close();
   });

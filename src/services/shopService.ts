@@ -180,6 +180,49 @@ export class ShopService {
     return updatedCount;
   }
 
+  /**
+   * Migrates legacy default shop prices for Visored Star (150/permanent -> 1000/30d)
+   * and main chat permissions (40 -> 120, 35 -> 100) for balanced monthly economy.
+   */
+  async migrateBalancedEconomyPrices(guildId: string): Promise<number> {
+    let updatedCount = 0;
+
+    const star = await this.getItem(guildId, 'role_visored_star');
+    if (star && star.price === 150 && star.durationDays === null) {
+      await this.upsertItem({
+        ...star,
+        price: ECONOMY_CONFIG.shop.defaultSpecialRolePrice,
+        durationDays: ECONOMY_CONFIG.shop.defaultSpecialRoleDurationDays,
+        description:
+          'Sunucunun prestijli aylık VIP üye rolü (30 gün) — Kişisel Özel Rol açma kilidini açar!',
+      });
+      updatedCount += 1;
+    }
+
+    const attach = await this.getItem(guildId, 'perm_attach_files');
+    if (attach && attach.price === 40) {
+      await this.upsertItem({
+        ...attach,
+        price: ECONOMY_CONFIG.shop.defaultAttachFilesPrice,
+      });
+      updatedCount += 1;
+    }
+
+    const stickers = await this.getItem(guildId, 'perm_external_stickers');
+    if (stickers && stickers.price === 35) {
+      await this.upsertItem({
+        ...stickers,
+        price: ECONOMY_CONFIG.shop.defaultExternalStickersPrice,
+      });
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) {
+      logger.info({ guildId, updatedCount }, 'Migrated shop items to balanced monthly economy');
+    }
+    return updatedCount;
+  }
+
   upsertItem(item: ShopItem): Promise<void> {
     return this.repo.upsertShopItem(item);
   }

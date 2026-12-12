@@ -135,19 +135,21 @@ describe('ShopService', () => {
     expect((await shop.getItem(GUILD_ID, 'color_altin_sari'))?.price).toBe(750);
   });
 
-  it('prevents duplicate permanent Visored Star purchase and grants/extends chat permissions', async () => {
+  it('grants/extends monthly Visored Star (1000 VP / 30d) and chat permissions, and migrates legacy economy prices', async () => {
     const { engagement, shop } = await setup();
     const { guild, memberRoles, channelOverwritesEdit } = createMockShopGuild();
 
-    await engagement.adjustTestStats(GUILD_ID, 'u1', { pointsDelta: 500 });
+    await engagement.adjustTestStats(GUILD_ID, 'u1', { pointsDelta: 2500 });
 
     const star1 = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'role_visored_star' });
     expect(star1.ok).toBe(true);
     expect(memberRoles.has(KNOWN_GUILD_DEFAULTS.visoredStarRoleId)).toBe(true);
+    expect((await engagement.getProfile(GUILD_ID, 'u1')).visoPoints).toBe(1500);
 
+    // Buying Visored Star again extends the 30-day VIP duration
     const star2 = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'role_visored_star' });
-    expect(star2.ok).toBe(false);
-    expect((await engagement.getProfile(GUILD_ID, 'u1')).visoPoints).toBe(350);
+    expect(star2.ok && star2.extended).toBe(true);
+    expect((await engagement.getProfile(GUILD_ID, 'u1')).visoPoints).toBe(500);
 
     const attach = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'perm_attach_files' });
     expect(attach.ok).toBe(true);
@@ -171,5 +173,18 @@ describe('ShopService', () => {
 
     const extended = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'perm_attach_files' });
     expect(extended.ok && extended.extended).toBe(true);
+
+    // Verify legacy price migration works idempotently
+    await shop.updateItem(GUILD_ID, 'role_visored_star', { price: 150, durationDays: null });
+    await shop.updateItem(GUILD_ID, 'perm_attach_files', { price: 40 });
+    await shop.updateItem(GUILD_ID, 'perm_external_stickers', { price: 35 });
+
+    const migrated = await shop.migrateBalancedEconomyPrices(GUILD_ID);
+    expect(migrated).toBe(3);
+    const starItem = await shop.getItem(GUILD_ID, 'role_visored_star');
+    expect(starItem?.price).toBe(1000);
+    expect(starItem?.durationDays).toBe(30);
+    expect((await shop.getItem(GUILD_ID, 'perm_attach_files'))?.price).toBe(120);
+    expect((await shop.getItem(GUILD_ID, 'perm_external_stickers'))?.price).toBe(100);
   });
 });

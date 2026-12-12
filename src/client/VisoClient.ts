@@ -1,4 +1,5 @@
 import { Client, Collection, type ClientOptions } from 'discord.js';
+import type { BlindBuddyService } from '../services/blindBuddyService.js';
 import type { EngagementService } from '../services/engagementService.js';
 import type { GazetteService } from '../services/gazetteService.js';
 import type { HappyHourService } from '../services/happyHourService.js';
@@ -7,6 +8,7 @@ import type { PrivateRoomService } from '../services/privateRoomService.js';
 import type { QuickEventService } from '../services/quickEventService.js';
 import type { ShopService } from '../services/shopService.js';
 import type { StarboardService } from '../services/starboardService.js';
+import type { VibeCheckService } from '../services/vibeCheckService.js';
 import type { VoiceActivityService } from '../services/voiceActivityService.js';
 import type { WeeklyChampionsService } from '../services/weeklyChampionsService.js';
 import type { SlashCommand } from '../types/command.js';
@@ -24,6 +26,8 @@ export class VisoClient extends Client {
   public readonly starboard: StarboardService;
   public readonly weekly: WeeklyChampionsService;
   public readonly gazette: GazetteService;
+  public readonly blindBuddy: BlindBuddyService;
+  public readonly vibeCheck: VibeCheckService;
 
   constructor(
     options: ClientOptions,
@@ -37,6 +41,8 @@ export class VisoClient extends Client {
     starboard: StarboardService,
     weekly: WeeklyChampionsService,
     gazette: GazetteService,
+    blindBuddy: BlindBuddyService,
+    vibeCheck: VibeCheckService,
   ) {
     super(options);
     this.engagement = engagement;
@@ -49,5 +55,7 @@ export class VisoClient extends Client {
     this.starboard = starboard;
     this.weekly = weekly;
     this.gazette = gazette;
+    this.blindBuddy = blindBuddy;
+    this.vibeCheck = vibeCheck;
   }
 }

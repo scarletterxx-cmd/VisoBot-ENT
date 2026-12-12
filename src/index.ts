@@ -6,6 +6,7 @@ import { createBotRepository } from './db/createRepository.js';
 import type { BotRepository } from './db/repository.js';
 import { loadCommands } from './handlers/commandHandler.js';
 import { loadEvents } from './handlers/eventHandler.js';
+import { BlindBuddyService } from './services/blindBuddyService.js';
 import { EngagementService } from './services/engagementService.js';
 import { GazetteService } from './services/gazetteService.js';
 import { HappyHourService } from './services/happyHourService.js';
@@ -14,6 +15,7 @@ import { PrivateRoomService } from './services/privateRoomService.js';
 import { QuickEventService } from './services/quickEventService.js';
 import { ShopService } from './services/shopService.js';
 import { StarboardService } from './services/starboardService.js';
+import { VibeCheckService } from './services/vibeCheckService.js';
 import { VoiceActivityService } from './services/voiceActivityService.js';
 import { WeeklyChampionsService } from './services/weeklyChampionsService.js';
 import { logger } from './utils/logger.js';
@@ -37,6 +39,8 @@ async function shutdown(signal: string): Promise<void> {
     activeClient.voiceActivity.dispose();
     activeClient.weekly.dispose();
     activeClient.gazette.dispose();
+    activeClient.blindBuddy.dispose();
+    activeClient.vibeCheck.dispose();
     await activeClient.destroy();
   }
 
@@ -80,6 +84,12 @@ async function bootstrap(): Promise<void> {
   const gazette = new GazetteService(repository, engagement, {
     timeZone: env.BOT_TIMEZONE,
   });
+  const blindBuddy = new BlindBuddyService(repository, engagement, {
+    timeZone: env.BOT_TIMEZONE,
+  });
+  const vibeCheck = new VibeCheckService(repository, engagement, {
+    timeZone: env.BOT_TIMEZONE,
+  });
   const starboard = new StarboardService(repository, engagement, {
     onFeatured: (guildId, authorId) => gazette.recordStarboard(guildId, authorId),
   });
@@ -119,6 +129,8 @@ async function bootstrap(): Promise<void> {
     starboard,
     weekly,
     gazette,
+    blindBuddy,
+    vibeCheck,
   );
   activeClient = client;
 

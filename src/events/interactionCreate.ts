@@ -20,6 +20,7 @@ import {
   handleShopModal,
   handleShopSelectMenu,
 } from '../handlers/shopInteractionHandler.js';
+import { handleSocialButton } from '../handlers/socialInteractionHandler.js';
 import type { LeaderboardCategory } from '../services/engagementService.js';
 import type { BotEvent } from '../types/command.js';
 import { buildQuickEventStartCard, buildQuickEventWinCard } from '../utils/eventUi.js';
@@ -52,6 +53,10 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
   }
 
   if (await handleGazetteButton(interaction)) {
+    return;
+  }
+
+  if (await handleSocialButton(interaction)) {
     return;
   }
 

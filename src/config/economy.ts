@@ -139,9 +139,10 @@ export const ECONOMY_CONFIG = {
   shop: {
     defaultColorPrice: 500,
     defaultColorDurationDays: 30,
-    defaultSpecialRolePrice: 150,
-    defaultAttachFilesPrice: 40,
-    defaultExternalStickersPrice: 35,
+    defaultSpecialRolePrice: 1000,
+    defaultSpecialRoleDurationDays: 30,
+    defaultAttachFilesPrice: 120,
+    defaultExternalStickersPrice: 100,
     defaultPermDurationDays: 30,
     defaultCustomRolePrice: 250,
     defaultCustomRoleDurationDays: 30,
@@ -171,6 +172,18 @@ export const ECONOMY_CONFIG = {
     maxCustomStories: 3,
     maxCharsPerMessage: 500,
     minChatterboxMessages: 15,
+  },
+  blindBuddy: {
+    defaultRewardPoints: 40,
+    /** Monday at 18:00 (Europe/Istanbul) auto-pair if enabled. */
+    defaultPairWeekday: 1,
+    defaultPairHour: 18,
+  },
+  vibeCheck: {
+    defaultRewardPoints: 3,
+    /** Every evening at 21:30 (Europe/Istanbul). */
+    defaultHour: 21,
+    defaultMinute: 30,
   },
 } as const;
 

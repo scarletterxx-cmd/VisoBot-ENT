@@ -511,6 +511,12 @@ function formatTransactionReason(reason: string): string {
   if (reason === 'gazette_featured') {
     return '🗞️ VisoGazete Baskı Ödülü';
   }
+  if (reason === 'vibe_check') {
+    return '🌡️ Akşam Vibe Check Katılımı';
+  }
+  if (reason === 'blind_buddy') {
+    return '🤝 Haftalık Eşleşme Görevi Ödülü';
+  }
   if (reason.startsWith('weekly_champion:')) {
     const cat = reason.slice('weekly_champion:'.length);
     const labelMap: Record<string, string> = {

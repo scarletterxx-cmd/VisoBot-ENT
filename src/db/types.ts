@@ -309,3 +309,55 @@ export interface GazettePairMetrics {
   score: number;
   updatedAt: number;
 }
+
+export interface BlindBuddyConfig {
+  guildId: string;
+  enabled: boolean;
+  channelId: string | null;
+  rewardPoints: number;
+  pairWeekday: number;
+  pairHour: number;
+  lastPairedWeek: string | null;
+  updatedAt: number;
+}
+
+export interface BlindBuddyPair {
+  id: string;
+  memberIds: string[];
+  missionKey: string;
+  missionText: string;
+  confirmedBy: string[];
+  completed: boolean;
+  completedAt: number | null;
+}
+
+export interface BlindBuddyWeekState {
+  guildId: string;
+  weekKey: string;
+  signupUserIds: string[];
+  pairs: BlindBuddyPair[];
+  updatedAt: number;
+}
+
+export type VibeMoodKey = 'energetic' | 'gaming' | 'chill' | 'tired' | 'low';
+
+export interface VibeCheckConfig {
+  guildId: string;
+  enabled: boolean;
+  channelId: string | null;
+  hour: number;
+  minute: number;
+  rewardPoints: number;
+  lastPostedDay: string | null;
+  updatedAt: number;
+}
+
+export interface VibeCheckDayState {
+  guildId: string;
+  dayKey: string;
+  channelId: string | null;
+  messageId: string | null;
+  votes: Record<string, VibeMoodKey>;
+  rewardedUserIds: string[];
+  updatedAt: number;
+}

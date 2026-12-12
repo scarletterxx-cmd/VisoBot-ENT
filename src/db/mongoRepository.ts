@@ -2,6 +2,8 @@ import { MongoClient, ObjectId, type Collection, type Db } from 'mongodb';
 import type { RepTagKey } from '../config/economy.js';
 import type { BotRepository } from './repository.js';
 import type {
+  BlindBuddyConfig,
+  BlindBuddyWeekState,
   ClaimDailyOutcome,
   GazetteConfig,
   GazettePairMetrics,
@@ -20,6 +22,8 @@ import type {
   StarboardEntry,
   UserProfile,
   UserPurchase,
+  VibeCheckConfig,
+  VibeCheckDayState,
   WeeklyCategory,
   WeeklyUserStats,
 } from './types.js';
@@ -62,6 +66,10 @@ export class MongoRepository implements BotRepository {
   private readonly gazetteConfigs: Collection<GazetteConfig>;
   private readonly gazetteMetrics: Collection<GazetteUserMetrics>;
   private readonly gazettePairs: Collection<GazettePairMetrics>;
+  private readonly blindBuddyConfigs: Collection<BlindBuddyConfig>;
+  private readonly blindBuddyWeeks: Collection<BlindBuddyWeekState>;
+  private readonly vibeCheckConfigs: Collection<VibeCheckConfig>;
+  private readonly vibeCheckDays: Collection<VibeCheckDayState>;
 
   private constructor(client: MongoClient, dbName: string) {
     this.client = client;
@@ -78,6 +86,10 @@ export class MongoRepository implements BotRepository {
     this.gazetteConfigs = this.db.collection<GazetteConfig>('gazette_configs');
     this.gazetteMetrics = this.db.collection<GazetteUserMetrics>('gazette_weekly_metrics');
     this.gazettePairs = this.db.collection<GazettePairMetrics>('gazette_weekly_pairs');
+    this.blindBuddyConfigs = this.db.collection<BlindBuddyConfig>('blind_buddy_configs');
+    this.blindBuddyWeeks = this.db.collection<BlindBuddyWeekState>('blind_buddy_weeks');
+    this.vibeCheckConfigs = this.db.collection<VibeCheckConfig>('vibe_check_configs');
+    this.vibeCheckDays = this.db.collection<VibeCheckDayState>('vibe_check_days');
   }
 
   static async connect(uri: string, dbName: string): Promise<MongoRepository> {
@@ -113,6 +125,10 @@ export class MongoRepository implements BotRepository {
         { unique: true },
       ),
       this.gazettePairs.createIndex({ guildId: 1, weekKey: 1, score: -1 }),
+      this.blindBuddyConfigs.createIndex({ guildId: 1 }, { unique: true }),
+      this.blindBuddyWeeks.createIndex({ guildId: 1, weekKey: 1 }, { unique: true }),
+      this.vibeCheckConfigs.createIndex({ guildId: 1 }, { unique: true }),
+      this.vibeCheckDays.createIndex({ guildId: 1, dayKey: 1 }, { unique: true }),
     ]);
   }
 
@@ -1033,6 +1049,61 @@ export class MongoRepository implements BotRepository {
       score: d.score ?? 0,
       updatedAt: d.updatedAt ?? 0,
     }));
+  }
+
+  async getBlindBuddyConfig(guildId: string): Promise<BlindBuddyConfig | null> {
+    const doc = await this.blindBuddyConfigs.findOne({ guildId }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async upsertBlindBuddyConfig(config: BlindBuddyConfig): Promise<void> {
+    await this.blindBuddyConfigs.updateOne(
+      { guildId: config.guildId },
+      { $set: { ...config } },
+      { upsert: true },
+    );
+  }
+
+  async getBlindBuddyWeek(guildId: string, weekKey: string): Promise<BlindBuddyWeekState | null> {
+    const doc = await this.blindBuddyWeeks.findOne(
+      { guildId, weekKey },
+      { projection: { _id: 0 } },
+    );
+    return doc ?? null;
+  }
+
+  async upsertBlindBuddyWeek(state: BlindBuddyWeekState): Promise<void> {
+    await this.blindBuddyWeeks.updateOne(
+      { guildId: state.guildId, weekKey: state.weekKey },
+      { $set: { ...state } },
+      { upsert: true },
+    );
+  }
+
+  async getVibeCheckConfig(guildId: string): Promise<VibeCheckConfig | null> {
+    const doc = await this.vibeCheckConfigs.findOne({ guildId }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async upsertVibeCheckConfig(config: VibeCheckConfig): Promise<void> {
+    await this.vibeCheckConfigs.updateOne(
+      { guildId: config.guildId },
+      { $set: { ...config } },
+      { upsert: true },
+    );
+  }
+
+  async getVibeCheckDay(guildId: string, dayKey: string): Promise<VibeCheckDayState | null> {
+    const doc = await this.vibeCheckDays.findOne({ guildId, dayKey }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async upsertVibeCheckDay(state: VibeCheckDayState): Promise<void> {
+    await this.vibeCheckDays.updateOne(
+      { guildId: state.guildId, dayKey: state.dayKey },
+      { $set: { ...state } },
+      { upsert: true },
+    );
   }
 
   async close(): Promise<void> {

@@ -164,10 +164,11 @@ export function buildDefaultShopItems(guildId: string): ShopItem[] {
       itemKey: 'role_visored_star',
       category: 'special_role',
       name: 'Visored Star',
-      description: 'Sunucunun prestijli özel üye rolü (kalıcı).',
+      description:
+        'Sunucunun prestijli aylık VIP üye rolü (30 gün) — Kişisel Özel Rol açma kilidini açar!',
       emoji: '🌟',
       price: ECONOMY_CONFIG.shop.defaultSpecialRolePrice,
-      durationDays: null,
+      durationDays: ECONOMY_CONFIG.shop.defaultSpecialRoleDurationDays,
       roleId: KNOWN_GUILD_DEFAULTS.visoredStarRoleId,
       permKey: null,
       enabled: true,

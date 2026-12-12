@@ -3,6 +3,9 @@ import type { RepTagKey } from '../config/economy.js';
 import type { BotRepository } from './repository.js';
 import type {
   AutoEventMode,
+  BlindBuddyConfig,
+  BlindBuddyPair,
+  BlindBuddyWeekState,
   ChatPermKey,
   ClaimDailyOutcome,
   GazetteCategoryKey,
@@ -26,6 +29,9 @@ import type {
   StarboardEntry,
   UserProfile,
   UserPurchase,
+  VibeCheckConfig,
+  VibeCheckDayState,
+  VibeMoodKey,
   WeeklyCategory,
   WeeklyUserStats,
 } from './types.js';
@@ -1681,6 +1687,235 @@ export class SqliteRepository implements BotRepository {
         updatedAt: r.updated_at,
       })),
     );
+  }
+
+  getBlindBuddyConfig(guildId: string): Promise<BlindBuddyConfig | null> {
+    const row = this.db
+      .prepare('SELECT * FROM blind_buddy_configs WHERE guild_id = ?')
+      .get(guildId) as
+      | {
+          guild_id: string;
+          enabled: number;
+          channel_id: string | null;
+          reward_points: number;
+          pair_weekday: number;
+          pair_hour: number;
+          last_paired_week: string | null;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+    return Promise.resolve({
+      guildId: row.guild_id,
+      enabled: row.enabled === 1,
+      channelId: row.channel_id,
+      rewardPoints: row.reward_points,
+      pairWeekday: row.pair_weekday,
+      pairHour: row.pair_hour,
+      lastPairedWeek: row.last_paired_week,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertBlindBuddyConfig(config: BlindBuddyConfig): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO blind_buddy_configs (
+           guild_id, enabled, channel_id, reward_points, pair_weekday, pair_hour, last_paired_week, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           channel_id = excluded.channel_id,
+           reward_points = excluded.reward_points,
+           pair_weekday = excluded.pair_weekday,
+           pair_hour = excluded.pair_hour,
+           last_paired_week = excluded.last_paired_week,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        config.guildId,
+        config.enabled ? 1 : 0,
+        config.channelId,
+        config.rewardPoints,
+        config.pairWeekday,
+        config.pairHour,
+        config.lastPairedWeek,
+        config.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getBlindBuddyWeek(guildId: string, weekKey: string): Promise<BlindBuddyWeekState | null> {
+    const row = this.db
+      .prepare('SELECT * FROM blind_buddy_weeks WHERE guild_id = ? AND week_key = ?')
+      .get(guildId, weekKey) as
+      | {
+          guild_id: string;
+          week_key: string;
+          signup_user_ids: string;
+          pairs_json: string;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+
+    let pairs: BlindBuddyPair[] = [];
+    try {
+      const parsed = JSON.parse(row.pairs_json) as unknown;
+      if (Array.isArray(parsed)) pairs = parsed as BlindBuddyPair[];
+    } catch {
+      pairs = [];
+    }
+
+    return Promise.resolve({
+      guildId: row.guild_id,
+      weekKey: row.week_key,
+      signupUserIds: parseIdList(row.signup_user_ids),
+      pairs,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertBlindBuddyWeek(state: BlindBuddyWeekState): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO blind_buddy_weeks (guild_id, week_key, signup_user_ids, pairs_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, week_key) DO UPDATE SET
+           signup_user_ids = excluded.signup_user_ids,
+           pairs_json = excluded.pairs_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        state.guildId,
+        state.weekKey,
+        JSON.stringify(state.signupUserIds),
+        JSON.stringify(state.pairs),
+        state.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getVibeCheckConfig(guildId: string): Promise<VibeCheckConfig | null> {
+    const row = this.db
+      .prepare('SELECT * FROM vibe_check_configs WHERE guild_id = ?')
+      .get(guildId) as
+      | {
+          guild_id: string;
+          enabled: number;
+          channel_id: string | null;
+          hour: number;
+          minute: number;
+          reward_points: number;
+          last_posted_day: string | null;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+    return Promise.resolve({
+      guildId: row.guild_id,
+      enabled: row.enabled === 1,
+      channelId: row.channel_id,
+      hour: row.hour,
+      minute: row.minute,
+      rewardPoints: row.reward_points,
+      lastPostedDay: row.last_posted_day,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertVibeCheckConfig(config: VibeCheckConfig): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO vibe_check_configs (
+           guild_id, enabled, channel_id, hour, minute, reward_points, last_posted_day, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           channel_id = excluded.channel_id,
+           hour = excluded.hour,
+           minute = excluded.minute,
+           reward_points = excluded.reward_points,
+           last_posted_day = excluded.last_posted_day,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        config.guildId,
+        config.enabled ? 1 : 0,
+        config.channelId,
+        config.hour,
+        config.minute,
+        config.rewardPoints,
+        config.lastPostedDay,
+        config.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getVibeCheckDay(guildId: string, dayKey: string): Promise<VibeCheckDayState | null> {
+    const row = this.db
+      .prepare('SELECT * FROM vibe_check_days WHERE guild_id = ? AND day_key = ?')
+      .get(guildId, dayKey) as
+      | {
+          guild_id: string;
+          day_key: string;
+          channel_id: string | null;
+          message_id: string | null;
+          votes_json: string;
+          rewarded_user_ids: string;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+
+    let votes: Record<string, VibeMoodKey> = {};
+    try {
+      const parsed = JSON.parse(row.votes_json) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        votes = parsed as Record<string, VibeMoodKey>;
+      }
+    } catch {
+      votes = {};
+    }
+
+    return Promise.resolve({
+      guildId: row.guild_id,
+      dayKey: row.day_key,
+      channelId: row.channel_id,
+      messageId: row.message_id,
+      votes,
+      rewardedUserIds: parseIdList(row.rewarded_user_ids),
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertVibeCheckDay(state: VibeCheckDayState): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO vibe_check_days (
+           guild_id, day_key, channel_id, message_id, votes_json, rewarded_user_ids, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, day_key) DO UPDATE SET
+           channel_id = excluded.channel_id,
+           message_id = excluded.message_id,
+           votes_json = excluded.votes_json,
+           rewarded_user_ids = excluded.rewarded_user_ids,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        state.guildId,
+        state.dayKey,
+        state.channelId,
+        state.messageId,
+        JSON.stringify(state.votes),
+        JSON.stringify(state.rewardedUserIds),
+        state.updatedAt,
+      );
+    return Promise.resolve();
   }
 
   close(): Promise<void> {

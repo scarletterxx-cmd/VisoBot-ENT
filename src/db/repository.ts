@@ -1,5 +1,7 @@
 import type { RepTagKey } from '../config/economy.js';
 import type {
+  BlindBuddyConfig,
+  BlindBuddyWeekState,
   ClaimDailyOutcome,
   GazetteConfig,
   GazettePairMetrics,
@@ -18,6 +20,8 @@ import type {
   StarboardEntry,
   UserProfile,
   UserPurchase,
+  VibeCheckConfig,
+  VibeCheckDayState,
   WeeklyCategory,
   WeeklyUserStats,
 } from './types.js';
@@ -187,6 +191,18 @@ export interface BotRepository {
     weekKey: string,
     limit: number,
   ): Promise<GazettePairMetrics[]>;
+
+  // Blind Buddy (Haftalık Rastgele Eşleşme)
+  getBlindBuddyConfig(guildId: string): Promise<BlindBuddyConfig | null>;
+  upsertBlindBuddyConfig(config: BlindBuddyConfig): Promise<void>;
+  getBlindBuddyWeek(guildId: string, weekKey: string): Promise<BlindBuddyWeekState | null>;
+  upsertBlindBuddyWeek(state: BlindBuddyWeekState): Promise<void>;
+
+  // Vibe Check (Akşam Ruh Hali Barometresi)
+  getVibeCheckConfig(guildId: string): Promise<VibeCheckConfig | null>;
+  upsertVibeCheckConfig(config: VibeCheckConfig): Promise<void>;
+  getVibeCheckDay(guildId: string, dayKey: string): Promise<VibeCheckDayState | null>;
+  upsertVibeCheckDay(state: VibeCheckDayState): Promise<void>;
 
   close(): Promise<void>;
 }

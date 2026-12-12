@@ -25,6 +25,7 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
     for (const guild of client.guilds.cache.values()) {
       await client.shop.seedDefaultItems(buildDefaultShopItems(guild.id));
       await client.shop.migrateDefaultColorPrices(guild.id);
+      await client.shop.migrateBalancedEconomyPrices(guild.id);
       if (guild.id === KNOWN_GUILD_DEFAULTS.guildId) {
         const current = await client.engagement.getGuildSettings(guild.id);
         const patch: { mainChatChannelId?: string; shopChannelId?: string } = {};
@@ -50,6 +51,8 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
     client.voiceActivity.start(client);
     client.weekly.start(client);
     client.gazette.start(client);
+    client.blindBuddy.start(client);
+    client.vibeCheck.start(client);
 
     for (const settings of await client.engagement.getAllGuildSettings()) {
       await rescheduleGuildNumberGuess(client, settings.guildId);
