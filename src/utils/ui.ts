@@ -7,6 +7,7 @@ import {
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
   MessageFlags,
+  type MessageMentionOptions,
   SectionBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
@@ -46,6 +47,7 @@ export function v2Payload(container: ContainerBuilder, ephemeral = false) {
     flags: ephemeral
       ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
       : MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] } as MessageMentionOptions,
   };
 }
 

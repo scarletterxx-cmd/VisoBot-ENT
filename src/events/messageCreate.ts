@@ -123,7 +123,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
               message.channel
                 .send({
                   ...v2Payload(endCard),
-                  allowedMentions: { users: winnerIds },
+                  allowedMentions: { parse: [] },
                 })
                 .catch((err: unknown) => {
                   logger.warn(

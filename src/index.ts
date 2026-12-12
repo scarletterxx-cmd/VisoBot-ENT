@@ -107,6 +107,7 @@ async function bootstrap(): Promise<void> {
         GatewayIntentBits.MessageContent,
       ],
       partials: [Partials.Message, Partials.Reaction, Partials.Channel],
+      allowedMentions: { parse: [], repliedUser: false },
     },
     engagement,
     happyHour,

@@ -198,7 +198,7 @@ export function buildDefaultGazetteConfig(guildId: string, timestamp = Date.now(
     publishWeekday: ECONOMY_CONFIG.gazette.defaultPublishWeekday,
     publishHour: ECONOMY_CONFIG.gazette.defaultPublishHour,
     rewardPoints: ECONOMY_CONFIG.gazette.defaultRewardPoints,
-    mentionWinners: true,
+    mentionWinners: false,
     showServerStats: true,
     enabledCategories: [...ALL_GAZETTE_CATEGORIES],
     categoryOverrides: {},
