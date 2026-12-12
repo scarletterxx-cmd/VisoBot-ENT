@@ -49,6 +49,7 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
     await client.shop.syncPurchasesOnStartup(client);
     client.voiceActivity.start(client);
     client.weekly.start(client);
+    client.gazette.start(client);
 
     for (const settings of await client.engagement.getAllGuildSettings()) {
       await rescheduleGuildNumberGuess(client, settings.guildId);

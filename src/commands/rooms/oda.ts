@@ -54,11 +54,11 @@ export const odaCommand: SlashCommand = {
     .setDescription('VisoPuan ile süreli özel ses odası kirala ve yönet')
     .addSubcommand((sub) =>
       sub
-        .setName('ac')
+        .setName('aç')
         .setDescription('Özel oda mağazasını açar veya seçtiğin süreyle hemen oda kiralar')
         .addIntegerOption((opt) =>
           opt
-            .setName('sure')
+            .setName('süre')
             .setDescription('Kiralama süresi (boş bırakırsan mağaza açılır)')
             .addChoices(
               { name: '⚡ 1 Gün', value: 1 },
@@ -87,7 +87,7 @@ export const odaCommand: SlashCommand = {
         .setDescription('Aktif özel odanın süresini VisoPuan ile uzatır')
         .addIntegerOption((opt) =>
           opt
-            .setName('sure')
+            .setName('süre')
             .setDescription('Eklenecek süre')
             .addChoices(
               { name: '⚡ +1 Gün', value: 1 },
@@ -112,8 +112,8 @@ export const odaCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const sub = interaction.options.getSubcommand();
 
-    if (sub === 'ac') {
-      const duration = interaction.options.getInteger('sure') as RoomDurationDays | null;
+    if (sub === 'aç') {
+      const duration = interaction.options.getInteger('süre') as RoomDurationDays | null;
       const customName = interaction.options.getString('isim') ?? undefined;
 
       if (!duration) {
@@ -171,7 +171,7 @@ export const odaCommand: SlashCommand = {
         const card = buildInfoCard({
           title: 'ℹ️ Aktif Odan Yok',
           description:
-            'Henüz sahibi veya moderatörü olduğun aktif bir özel oda yok. Açmak için `/oda ac` komutunu kullanabilirsin.',
+            'Henüz sahibi veya moderatörü olduğun aktif bir özel oda yok. Açmak için `/oda aç` komutunu kullanabilirsin.',
           color: UI_COLORS.amber,
         });
         await interaction.reply(v2Payload(card, true));
@@ -200,7 +200,7 @@ export const odaCommand: SlashCommand = {
     }
 
     if (sub === 'uzat') {
-      const days = interaction.options.getInteger('sure', true) as RoomDurationDays;
+      const days = interaction.options.getInteger('süre', true) as RoomDurationDays;
       const result = await client.rooms.extendRoom(interaction.guildId, interaction.user.id, days);
 
       if (!result.ok) {

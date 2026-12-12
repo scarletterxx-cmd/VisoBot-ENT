@@ -18,7 +18,7 @@ export const devTestCommand: SlashCommand = {
           opt.setName('miktar').setDescription('Eklenecek/çıkarılacak miktar').setRequired(true),
         )
         .addUserOption((opt) =>
-          opt.setName('kullanici').setDescription('Hedef üye (varsayılan: sen)').setRequired(false),
+          opt.setName('kullanıcı').setDescription('Hedef üye (varsayılan: sen)').setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -29,20 +29,20 @@ export const devTestCommand: SlashCommand = {
           opt.setName('miktar').setDescription('Eklenecek/çıkarılacak Rep').setRequired(true),
         )
         .addUserOption((opt) =>
-          opt.setName('kullanici').setDescription('Hedef üye (varsayılan: sen)').setRequired(false),
+          opt.setName('kullanıcı').setDescription('Hedef üye (varsayılan: sen)').setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('gunluk-sifirla')
+        .setName('günlük-sıfırla')
         .setDescription('Test için kullanıcının günlük ödül kilidini açar')
         .addUserOption((opt) =>
-          opt.setName('kullanici').setDescription('Hedef üye (varsayılan: sen)').setRequired(false),
+          opt.setName('kullanıcı').setDescription('Hedef üye (varsayılan: sen)').setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('oda-sure')
+        .setName('oda-süre')
         .setDescription('Test için aktif özel odanın bitiş süresini saniye cinsinden ayarlar')
         .addIntegerOption((opt) =>
           opt
@@ -58,11 +58,11 @@ export const devTestCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('sayi-tahmini')
+        .setName('sayı-tahmini')
         .setDescription('Test için bulunduğun veya ayarlı etkinlik kanalında sayı tahmini başlatır')
         .addIntegerOption((opt) =>
           opt
-            .setName('sure_saniye')
+            .setName('süre_saniye')
             .setDescription('Tur süresi (saniye, varsayılan: 120)')
             .setMinValue(15)
             .setMaxValue(600)
@@ -89,7 +89,7 @@ export const devTestCommand: SlashCommand = {
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'puan-ekle') {
-      const target = interaction.options.getUser('kullanici') ?? interaction.user;
+      const target = interaction.options.getUser('kullanıcı') ?? interaction.user;
       const amount = interaction.options.getInteger('miktar', true);
       const profile = await client.engagement.adjustTestStats(interaction.guildId, target.id, {
         pointsDelta: amount,
@@ -110,7 +110,7 @@ export const devTestCommand: SlashCommand = {
     }
 
     if (sub === 'rep-ekle') {
-      const target = interaction.options.getUser('kullanici') ?? interaction.user;
+      const target = interaction.options.getUser('kullanıcı') ?? interaction.user;
       const amount = interaction.options.getInteger('miktar', true);
       const profile = await client.engagement.adjustTestStats(interaction.guildId, target.id, {
         repDelta: amount,
@@ -130,13 +130,13 @@ export const devTestCommand: SlashCommand = {
       return;
     }
 
-    if (sub === 'gunluk-sifirla') {
-      const target = interaction.options.getUser('kullanici') ?? interaction.user;
+    if (sub === 'günlük-sıfırla') {
+      const target = interaction.options.getUser('kullanıcı') ?? interaction.user;
       await client.engagement.resetDailyForTest(interaction.guildId, target.id);
 
       const card = buildInfoCard({
         title: '🧪 Test: Günlük Ödül Sıfırlandı',
-        description: `<@${target.id}> artık \`/gunluk\` komutunu hemen tekrar test edebilir.`,
+        description: `<@${target.id}> artık \`/günlük\` komutunu hemen tekrar test edebilir.`,
         color: UI_COLORS.emerald,
         footer: 'Gizli Test Modu • Sadece sen görüyorsun',
       });
@@ -144,7 +144,7 @@ export const devTestCommand: SlashCommand = {
       return;
     }
 
-    if (sub === 'oda-sure') {
+    if (sub === 'oda-süre') {
       const target = interaction.options.getUser('sahip') ?? interaction.user;
       const seconds = interaction.options.getInteger('saniye', true);
       const updated = await client.rooms.setExpiryForTest(
@@ -177,8 +177,8 @@ export const devTestCommand: SlashCommand = {
       return;
     }
 
-    if (sub === 'sayi-tahmini') {
-      const seconds = interaction.options.getInteger('sure_saniye') ?? 120;
+    if (sub === 'sayı-tahmini') {
+      const seconds = interaction.options.getInteger('süre_saniye') ?? 120;
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       const targetChannelId = settings.eventChannelId ?? interaction.channelId;
 

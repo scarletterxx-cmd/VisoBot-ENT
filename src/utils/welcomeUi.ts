@@ -82,7 +82,7 @@ export function buildWelcomeCard(params: {
       new TextDisplayBuilder().setContent(
         params.isTest
           ? '-# 🧪 Bu bir Hoş Geldin kartı önizlemesidir.'
-          : '-# `/gunluk`, `/profil` ve `/magaza` komutlarıyla topluluğa hemen katılabilirsin!',
+          : '-# `/günlük`, `/profil` ve `/mağaza` komutlarıyla topluluğa hemen katılabilirsin!',
       ),
     );
 }
@@ -190,7 +190,7 @@ export function buildWelcomeConfigCard(settings: GuildSettings): ContainerBuilde
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Ayarlar için `/hosgeldin-ayar hosgeldin`, `/hosgeldin-ayar boost` ve önizleme için `/hosgeldin-ayar test` kullanabilirsin.',
+        '-# Ayarlar için `/hoşgeldin-ayar hoşgeldin`, `/hoşgeldin-ayar boost` ve önizleme için `/hoşgeldin-ayar test` kullanabilirsin.',
       ),
     );
 }

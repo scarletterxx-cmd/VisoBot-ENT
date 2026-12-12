@@ -7,7 +7,7 @@ import { buildInfoCard, buildLeaderboardCard, UI_COLORS, v2Payload } from '../..
 
 export const siralamaCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('siralama')
+    .setName('sıralama')
     .setDescription('Sunucudaki Rep, VisoPuan, Günlük Seri veya Ses Süresi tablosunu gösterir')
     .addStringOption((option) =>
       option
@@ -36,7 +36,17 @@ export const siralamaCommand: SlashCommand = {
     const category = (interaction.options.getString('kategori') ?? 'rep') as LeaderboardCategory;
     const client = interaction.client as VisoClient;
     const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
-    const card = buildLeaderboardCard(category, entries);
+    const leaderAvatarUrl = entries[0]
+      ? await client.users
+          .fetch(entries[0].userId)
+          .then((u) => u.displayAvatarURL())
+          .catch(() => undefined)
+      : undefined;
+    const card = buildLeaderboardCard(category, entries, {
+      leaderAvatarUrl,
+      viewerUserId: interaction.user.id,
+      guildName: interaction.guild?.name,
+    });
 
     await interaction.reply(v2Payload(card));
   },

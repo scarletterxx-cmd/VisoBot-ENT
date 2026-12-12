@@ -28,7 +28,7 @@ export const odaAyarCommand: SlashCommand = {
     .setDescription('Özel oda sisteminin kategori, fiyat ve bilgilendirme kanalını ayarlar')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut özel oda ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut özel oda ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
@@ -56,7 +56,7 @@ export const odaAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('fiyat_1_gun')
+            .setName('fiyat_1_gün')
             .setDescription(`1 günlük oda fiyatı (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(100000)
@@ -64,7 +64,7 @@ export const odaAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('fiyat_7_gun')
+            .setName('fiyat_7_gün')
             .setDescription(`7 günlük oda fiyatı (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(100000)
@@ -72,7 +72,7 @@ export const odaAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('fiyat_30_gun')
+            .setName('fiyat_30_gün')
             .setDescription(`30 günlük oda fiyatı (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(500000)
@@ -106,7 +106,7 @@ export const odaAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const sub = interaction.options.getSubcommand();
 
-    if (sub === 'goruntule') {
+    if (sub === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildRoomConfigCard(settings), true));
       return;
@@ -123,9 +123,9 @@ export const odaAyarCommand: SlashCommand = {
 
     if (sub === 'fiyat') {
       const minRep = interaction.options.getInteger('min_rep');
-      const p1 = interaction.options.getInteger('fiyat_1_gun');
-      const p7 = interaction.options.getInteger('fiyat_7_gun');
-      const p30 = interaction.options.getInteger('fiyat_30_gun');
+      const p1 = interaction.options.getInteger('fiyat_1_gün');
+      const p7 = interaction.options.getInteger('fiyat_7_gün');
+      const p30 = interaction.options.getInteger('fiyat_30_gün');
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(minRep !== null ? { roomMinRep: minRep } : {}),

@@ -8,7 +8,7 @@ export const profilCommand: SlashCommand = {
     .setName('profil')
     .setDescription('Bir üyenin Rep, VisoPuan, rozet ve günlük seri profilini gösterir')
     .addUserOption((option) =>
-      option.setName('kullanici').setDescription('Profili görüntülenecek üye').setRequired(false),
+      option.setName('kullanıcı').setDescription('Profili görüntülenecek üye').setRequired(false),
     ),
   cooldown: 3,
   async execute(interaction) {
@@ -22,7 +22,7 @@ export const profilCommand: SlashCommand = {
       return;
     }
 
-    const target = interaction.options.getUser('kullanici') ?? interaction.user;
+    const target = interaction.options.getUser('kullanıcı') ?? interaction.user;
     if (target.bot) {
       const card = buildInfoCard({
         title: '🤖 Profil Bulunamadı',
@@ -42,7 +42,7 @@ export const profilCommand: SlashCommand = {
     ]);
 
     const card = buildProfileCard({
-      username: target.username,
+      username: target.displayName,
       avatarUrl: target.displayAvatarURL(),
       profile,
       recentReps,

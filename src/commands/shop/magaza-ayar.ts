@@ -8,15 +8,15 @@ import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export const magazaAyarCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('magaza-ayar')
+    .setName('mağaza-ayar')
     .setDescription('VisoPuan mağazasının kanal, ürün ve fiyat ayarlarını yönetir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut mağaza ürünlerini ve fiyatlarını listeler'),
+      sub.setName('görüntüle').setDescription('Mevcut mağaza ürünlerini ve fiyatlarını listeler'),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('magaza-kanali')
+        .setName('mağaza-kanalı')
         .setDescription(
           'Sabit mağaza vitrininin her zaman duracağı kanalı ayarlar ve mesajı gönderir',
         )
@@ -29,14 +29,14 @@ export const magazaAyarCommand: SlashCommand = {
         )
         .addBooleanOption((opt) =>
           opt
-            .setName('yeniden_gonder')
+            .setName('yeniden_gönder')
             .setDescription('Eski mesajı güncellemek yerine yeni mesaj at')
             .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('sohbet-kanali')
+        .setName('sohbet-kanalı')
         .setDescription('Resim ve harici sticker yetkilerinin verileceği ana sohbet kanalını seçer')
         .addChannelOption((opt) =>
           opt
@@ -52,7 +52,7 @@ export const magazaAyarCommand: SlashCommand = {
         .setDescription('Bir mağaza ürününün fiyatını, süresini veya durumunu günceller')
         .addStringOption((opt) =>
           opt
-            .setName('urun_anahtari')
+            .setName('ürün_anahtarı')
             .setDescription(
               'Ürün anahtarı (örn. role_visored_star, perm_attach_files, color_altin_sari)',
             )
@@ -68,7 +68,7 @@ export const magazaAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('sure_gun')
+            .setName('süre_gün')
             .setDescription('Süre (0 = Kalıcı, 1-365 gün)')
             .setMinValue(0)
             .setMaxValue(365)
@@ -112,7 +112,7 @@ export const magazaAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('sure_gun')
+            .setName('süre_gün')
             .setDescription('Süre (0 = Kalıcı, varsayılan: 30)')
             .setMinValue(0)
             .setMaxValue(365)
@@ -134,7 +134,7 @@ export const magazaAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const sub = interaction.options.getSubcommand();
 
-    if (sub === 'goruntule') {
+    if (sub === 'görüntüle') {
       const [settings, items] = await Promise.all([
         client.engagement.getGuildSettings(interaction.guildId),
         client.shop.getItems(interaction.guildId, { includeDisabled: true }),
@@ -143,9 +143,9 @@ export const magazaAyarCommand: SlashCommand = {
       return;
     }
 
-    if (sub === 'magaza-kanali') {
+    if (sub === 'mağaza-kanalı') {
       const channel = interaction.options.getChannel('kanal', true);
-      const forceRepost = interaction.options.getBoolean('yeniden_gonder') ?? false;
+      const forceRepost = interaction.options.getBoolean('yeniden_gönder') ?? false;
       const current = await client.engagement.getGuildSettings(interaction.guildId);
 
       await client.engagement.updateGuildSettings(interaction.guildId, {
@@ -181,7 +181,7 @@ export const magazaAyarCommand: SlashCommand = {
       return;
     }
 
-    if (sub === 'sohbet-kanali') {
+    if (sub === 'sohbet-kanalı') {
       const channel = interaction.options.getChannel('kanal', true);
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         mainChatChannelId: channel.id,
@@ -193,9 +193,9 @@ export const magazaAyarCommand: SlashCommand = {
     }
 
     if (sub === 'fiyat') {
-      const itemKey = interaction.options.getString('urun_anahtari', true).trim();
+      const itemKey = interaction.options.getString('ürün_anahtarı', true).trim();
       const price = interaction.options.getInteger('fiyat');
-      const durationInput = interaction.options.getInteger('sure_gun');
+      const durationInput = interaction.options.getInteger('süre_gün');
       const enabled = interaction.options.getBoolean('aktif');
 
       const updatedItem = await client.shop.updateItem(interaction.guildId, itemKey, {
@@ -209,7 +209,7 @@ export const magazaAyarCommand: SlashCommand = {
       if (!updatedItem) {
         const errCard = buildInfoCard({
           title: '⚠️ Ürün Bulunamadı',
-          description: `\`${itemKey}\` anahtarına sahip bir ürün yok. Listeyi görmek için \`/magaza-ayar goruntule\` kullan.`,
+          description: `\`${itemKey}\` anahtarına sahip bir ürün yok. Listeyi görmek için \`/mağaza-ayar görüntüle\` kullan.`,
           color: UI_COLORS.rose,
         });
         await interaction.reply(v2Payload(errCard, true));
@@ -230,7 +230,7 @@ export const magazaAyarCommand: SlashCommand = {
       const category = interaction.options.getString('kategori', true) as 'color' | 'special_role';
       const name = interaction.options.getString('isim', true).trim();
       const price = interaction.options.getInteger('fiyat', true);
-      const durationInput = interaction.options.getInteger('sure_gun') ?? 30;
+      const durationInput = interaction.options.getInteger('süre_gün') ?? 30;
       const durationDays = durationInput === 0 ? null : durationInput;
 
       const itemKey = `${category === 'color' ? 'color' : 'role'}_${role.id}`;

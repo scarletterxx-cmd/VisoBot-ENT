@@ -307,7 +307,7 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
     .addSeparatorComponents(sep(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Etkinlikler: `/etkinlik sayi-tahmini`, `/etkinlik kelime`, `/etkinlik matematik`, `/etkinlik bilgi`, `/etkinlik rastgele`.',
+        '-# Etkinlikler: `/etkinlik sayı-tahmini`, `/etkinlik kelime`, `/etkinlik matematik`, `/etkinlik bilgi`, `/etkinlik rastgele`.',
       ),
     );
 }

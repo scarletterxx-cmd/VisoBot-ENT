@@ -161,7 +161,7 @@ export class WeeklyChampionsService {
     if (!channelId) {
       return {
         ok: false,
-        message: 'Haftalık özet kanalı ayarlanmamış (`/haftalik-ayar ayarla kanal:...`).',
+        message: 'Haftalık özet kanalı ayarlanmamış (`/haftalık-ayar ayarla kanal:...`).',
       };
     }
 

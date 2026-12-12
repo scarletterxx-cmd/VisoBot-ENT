@@ -5,6 +5,7 @@ import { createDatabase } from '../src/db/database.js';
 import { SqliteRepository } from '../src/db/sqliteRepository.js';
 import { loadCommands } from '../src/handlers/commandHandler.js';
 import { EngagementService } from '../src/services/engagementService.js';
+import { GazetteService } from '../src/services/gazetteService.js';
 import { HappyHourService } from '../src/services/happyHourService.js';
 import { NumberGuessService } from '../src/services/numberGuessService.js';
 import { PrivateRoomService } from '../src/services/privateRoomService.js';
@@ -26,6 +27,7 @@ describe('loadCommands', () => {
     const voiceActivity = new VoiceActivityService(engagement);
     const starboard = new StarboardService(repo, engagement);
     const weekly = new WeeklyChampionsService(repo, engagement);
+    const gazette = new GazetteService(repo, engagement);
     const client = new VisoClient(
       { intents: [GatewayIntentBits.Guilds] },
       engagement,
@@ -37,32 +39,35 @@ describe('loadCommands', () => {
       quickEvents,
       starboard,
       weekly,
+      gazette,
     );
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(21);
+    expect(commands.length).toBeGreaterThanOrEqual(23);
     for (const name of [
       'ping',
       'rep',
       'rep-kart',
-      'gunluk',
+      'günlük',
       'profil',
-      'siralama',
+      'sıralama',
       'ses',
       'ses-ayar',
       'rep-ayar',
-      'hosgeldin-ayar',
+      'hoşgeldin-ayar',
       'starboard-ayar',
-      'haftanin-yildizlari',
-      'haftalik-ayar',
+      'haftanın-yıldızları',
+      'haftalık-ayar',
+      'gazete',
+      'gazete-ayar',
       'oda',
       'oda-ayar',
       'etkinlik',
       'etkinlik-ayar',
-      'magaza',
-      'magaza-ayar',
-      'ozel-rol',
+      'mağaza',
+      'mağaza-ayar',
+      'özel-rol',
       'dev-test',
     ]) {
       expect(client.commands.has(name)).toBe(true);
@@ -78,6 +83,7 @@ describe('loadCommands', () => {
     shop.dispose();
     voiceActivity.dispose();
     weekly.dispose();
+    gazette.dispose();
     await client.destroy();
     await repo.close();
   });

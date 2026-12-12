@@ -12,7 +12,7 @@ export const repAyarCommand: SlashCommand = {
     .setDescription('Sunucunun Rep ve Tatlı Saat ayarlarını özelleştirir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut sunucu Rep ve etkinlik ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut sunucu Rep ve etkinlik ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
@@ -28,7 +28,7 @@ export const repAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('ayni_kisi_saat')
+            .setName('aynı_kişi_saat')
             .setDescription('Aynı kişiye tekrar rep verebilmek için bekleme süresi (saat)')
             .setMinValue(1)
             .setMaxValue(336)
@@ -37,7 +37,7 @@ export const repAyarCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('odul')
+        .setName('ödül')
         .setDescription('Rep ödülünü, yanıtla rep özelliğini ve tepki emojisini ayarlar')
         .addIntegerOption((opt) =>
           opt
@@ -49,7 +49,7 @@ export const repAyarCommand: SlashCommand = {
         )
         .addBooleanOption((opt) =>
           opt
-            .setName('yanitla_rep')
+            .setName('yanıtla_rep')
             .setDescription('Yanıtlayıp +1 / +rep / teşekkür yazarak rep verme aktif olsun mu?')
             .setRequired(false),
         )
@@ -67,13 +67,13 @@ export const repAyarCommand: SlashCommand = {
         .setDescription('Rep log kanalını ve Tatlı Saat durumunu ayarlar')
         .addChannelOption((opt) =>
           opt
-            .setName('log_kanali')
+            .setName('log_kanalı')
             .setDescription('Rep işlemlerinin kaydedileceği metin kanalı')
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setRequired(false),
         )
         .addBooleanOption((opt) =>
-          opt.setName('log_sifirla').setDescription('Rep log kanalını kaldır').setRequired(false),
+          opt.setName('log_sıfırla').setDescription('Rep log kanalını kaldır').setRequired(false),
         )
         .addBooleanOption((opt) =>
           opt
@@ -97,7 +97,7 @@ export const repAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const subcommand = interaction.options.getSubcommand();
 
-    if (subcommand === 'goruntule') {
+    if (subcommand === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildRepConfigCard(settings), true));
       return;
@@ -105,7 +105,7 @@ export const repAyarCommand: SlashCommand = {
 
     if (subcommand === 'bekleme') {
       const generalHours = interaction.options.getInteger('genel_saat');
-      const targetHours = interaction.options.getInteger('ayni_kisi_saat');
+      const targetHours = interaction.options.getInteger('aynı_kişi_saat');
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(generalHours !== null ? { repGiverCooldownMs: generalHours * HOUR_MS } : {}),
@@ -116,9 +116,9 @@ export const repAyarCommand: SlashCommand = {
       return;
     }
 
-    if (subcommand === 'odul') {
+    if (subcommand === 'ödül') {
       const points = interaction.options.getInteger('visopuan');
-      const replyRep = interaction.options.getBoolean('yanitla_rep');
+      const replyRep = interaction.options.getBoolean('yanıtla_rep');
       const emoji = interaction.options.getString('emoji')?.trim();
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
@@ -132,8 +132,8 @@ export const repAyarCommand: SlashCommand = {
     }
 
     if (subcommand === 'kanal') {
-      const channel = interaction.options.getChannel('log_kanali');
-      const resetLog = interaction.options.getBoolean('log_sifirla') ?? false;
+      const channel = interaction.options.getChannel('log_kanalı');
+      const resetLog = interaction.options.getBoolean('log_sıfırla') ?? false;
       const happyHour = interaction.options.getBoolean('happy_hour');
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {

@@ -1,0 +1,336 @@
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  StringSelectMenuBuilder,
+  TextDisplayBuilder,
+} from 'discord.js';
+import { ECONOMY_CONFIG } from '../config/economy.js';
+import type { GazetteConfig } from '../db/types.js';
+import {
+  ALL_GAZETTE_CATEGORIES,
+  GAZETTE_CATEGORY_META,
+  GAZETTE_TONE_LABELS,
+  GAZETTE_WEEKDAY_LABELS,
+  type GazetteEdition,
+  type GazettePersonalReport,
+} from '../services/gazetteService.js';
+import { formatMinutesTr } from './time.js';
+import { UI_COLORS } from './ui.js';
+
+function sep(divider = true): SeparatorBuilder {
+  return new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(divider);
+}
+
+export function hexToAccentNumber(hex: string, fallback = UI_COLORS.gold): number {
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
+  return Number.parseInt(clean, 16);
+}
+
+export function buildGazetteEditionCard(params: {
+  edition: GazetteEdition;
+  isPreview: boolean;
+  rewardsDistributed?: boolean;
+}): ContainerBuilder {
+  const { edition, isPreview, rewardsDistributed } = params;
+  const { config, awards, summary, customStories } = edition;
+  const toneMeta = GAZETTE_TONE_LABELS[config.tone];
+  const weekdayLabel = GAZETTE_WEEKDAY_LABELS[config.publishWeekday] ?? 'Pazar';
+  const hourLabel = `${String(config.publishHour).padStart(2, '0')}:00`;
+
+  const container = new ContainerBuilder().setAccentColor(
+    hexToAccentNumber(config.accentColorHex, UI_COLORS.gold),
+  );
+
+  if (config.bannerUrl) {
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        new MediaGalleryItemBuilder()
+          .setURL(config.bannerUrl)
+          .setDescription(`${config.paperName} — Sayı #${edition.issueNumber}`),
+      ),
+    );
+  }
+
+  const mastheadLines: string[] = [];
+  if (!isPreview && config.mentionRoleId) {
+    mastheadLines.push(`<@&${config.mentionRoleId}>`);
+  }
+  mastheadLines.push(
+    isPreview
+      ? `# 🗞️ ${config.paperName} • Canlı Önizleme`
+      : `# 🗞️ ${config.paperName} • Sayı #${edition.issueNumber}`,
+  );
+  mastheadLines.push(
+    `*${config.subtitle}*  •  \`${edition.weekKey}\`  •  ${toneMeta.emoji} ${toneMeta.label}`,
+  );
+
+  container
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(mastheadLines.join('\n')))
+    .addSeparatorComponents(sep());
+
+  if (awards.length > 0) {
+    const awardBlocks = awards.map(
+      (award) => `**${award.emoji} ${award.title}**\n> ${award.headline}`,
+    );
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(awardBlocks.join('\n\n')),
+    );
+  } else {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Henüz bu haftaki baskı için yeterli veri birikmedi. Sohbet, ses kanalı, yanıt, Rep ve Starboard aktivitesiyle köşeler otomatik dolmaya başlar!',
+      ),
+    );
+  }
+
+  if (customStories.length > 0) {
+    const storyLines = customStories.map((story) => `• **${story.title}** — ${story.body}`);
+    container
+      .addSeparatorComponents(sep(false))
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [`### ✍️ Editörden Özel Haberler`, ...storyLines].join('\n'),
+        ),
+      );
+  }
+
+  if (config.showServerStats) {
+    const longestText =
+      summary.longestSessionMinutes > 0 ? formatMinutesTr(summary.longestSessionMinutes) : '—';
+    container
+      .addSeparatorComponents(sep(false))
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `**📊 Haftanın Sunucu Özeti**`,
+            `> 💬 Mesaj: \`${summary.totalMessages}\`  •  🌙 Gece (02–06): \`${summary.totalNightMessages}\`  •  ⭐ Rep: \`${summary.totalReps}\``,
+            `> 🌟 Starboard: \`${summary.totalStarboards}\`  •  👥 Aktif Üye: \`${summary.activeMembers}\`  •  🎙️ En Uzun Ses: \`${longestText}\``,
+          ].join('\n'),
+        ),
+      );
+  }
+
+  if (rewardsDistributed && config.rewardPoints > 0) {
+    container
+      .addSeparatorComponents(sep(false))
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `🎁 **Baskı Ödülü:** Bu sayıda adı geçen tüm üyelere **+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName}** dağıtıldı!`,
+        ),
+      );
+  }
+
+  const buttons: ButtonBuilder[] = [
+    new ButtonBuilder()
+      .setCustomId(`gazete:mystats:${edition.weekKey}`)
+      .setLabel('Benim Haftalık Karnem')
+      .setEmoji('📊')
+      .setStyle(ButtonStyle.Primary),
+  ];
+
+  if (isPreview) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`gazete:refresh:${edition.weekKey}`)
+        .setLabel('Yenile')
+        .setEmoji('🔄')
+        .setStyle(ButtonStyle.Secondary),
+    );
+  }
+
+  const footerLine =
+    config.footerText?.trim() ||
+    `Her ${weekdayLabel} ${hourLabel} (TR) otomatik basılır • Canlı baskı için /gazete`;
+
+  container
+    .addSeparatorComponents(sep(false))
+    .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${footerLine}`));
+
+  return container;
+}
+
+export function buildGazettePersonalReportCard(params: {
+  paperName: string;
+  userId: string;
+  report: GazettePersonalReport;
+}): ContainerBuilder {
+  const { paperName, userId, report } = params;
+  const m = report.metrics;
+
+  const container = new ContainerBuilder()
+    .setAccentColor(report.leadingCategories.length > 0 ? UI_COLORS.gold : UI_COLORS.brand)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## 📊 ${paperName} • Kişisel Haftalık Karne`,
+          `<@${userId}> için \`${report.weekKey}\` hafta içi canlı istatistiklerin:`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep());
+
+  if (report.leadingCategories.length > 0) {
+    const badges = report.leadingCategories.map((c) => `${c.emoji} **${c.title}**`).join('  •  ');
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`🏆 **Şu An Önde Olduğun Köşeler:**\n> ${badges}`),
+    );
+    container.addSeparatorComponents(sep(false));
+  }
+
+  if (!m) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Bu hafta henüz kayıtlı bir gazete istatistiğin yok. Sohbete katıl, ses odasına gir veya arkadaşlarına yanıt/Rep ver — karnen anında oluşsun!',
+      ),
+    );
+  } else {
+    const avgChars = m.messages > 0 ? Math.round(m.totalChars / m.messages) : 0;
+    const buddyLine = report.topBuddy
+      ? `<@${report.topBuddy.userId}> (\`${report.topBuddy.replyCount}\` yanıt • \`${report.topBuddy.repCount}\` Rep)`
+      : '`Henüz yok`';
+
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 💬 **Mesaj:** \`${m.messages}\` *(ort. \`${avgChars}\` karakter/mesaj)*`,
+          `> 🌙 **Gece Kuşu (02:00–06:00):** \`${m.nightMessages}\` mesaj • \`${formatMinutesTr(m.nightVoiceMinutes)}\` ses`,
+          `> 🎙️ **En Uzun Tek Ses Oturumu:** \`${formatMinutesTr(m.longestVoiceSessionMinutes)}\``,
+          `> 🤝 **Haftanın Kankası:** ${buddyLine}`,
+          `> ⭐ **Rep & Starboard:** \`${m.repCount}\` Rep • \`${m.starboardCount}\` Starboard`,
+          `> 🔥 **Sohbet Enerjisi:** \`${m.repliesReceived}\` yanıt aldı • \`${m.reactionsGiven}\` tepki verdi`,
+        ].join('\n'),
+      ),
+    );
+  }
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      '-# Bu karne yalnızca sana görünür. İstatistikler her hafta Pazartesi sıfırlanır.',
+    ),
+  );
+
+  return container;
+}
+
+export function buildGazetteAdminPanelCard(config: GazetteConfig): ContainerBuilder {
+  const toneMeta = GAZETTE_TONE_LABELS[config.tone];
+  const weekdayLabel = GAZETTE_WEEKDAY_LABELS[config.publishWeekday] ?? 'Pazar';
+  const hourLabel = `${String(config.publishHour).padStart(2, '0')}:00`;
+  const channelText = config.channelId
+    ? `<#${config.channelId}>`
+    : '`Ayarlanmamış (/gazete-ayar takvim)`';
+  const roleText = config.mentionRoleId ? `<@&${config.mentionRoleId}>` : '`Yok`';
+  const bannerText = config.bannerUrl ? '[Ayarlı](' + config.bannerUrl + ')' : '`Yok`';
+
+  const categoryLines = ALL_GAZETTE_CATEGORIES.map((cat) => {
+    const meta = GAZETTE_CATEGORY_META[cat];
+    const override = config.categoryOverrides[cat];
+    const enabled = config.enabledCategories.includes(cat);
+    const emoji = override?.emoji ?? meta.defaultEmoji;
+    const title = override?.title ?? meta.defaultTitle;
+    const customBadge = override ? ' *(özelleştirilmiş)*' : '';
+    return `${enabled ? '✅' : '❌'} ${emoji} **${title}** (\`${cat}\`)${customBadge}`;
+  });
+
+  return new ContainerBuilder()
+    .setAccentColor(hexToAccentNumber(config.accentColorHex, UI_COLORS.gold))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## ⚙️ ${config.paperName} — Yönetim & Özelleştirme Paneli`,
+          `Haftalık sunucu magazin gazetesinin kimliğini, takvimini ve köşelerini buradan yönet.`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**🗞️ Kimlik & Tasarım**`,
+          `> 🏷️ **Ad / Slogan:** **${config.paperName}** — *${config.subtitle}*`,
+          `> 🎨 **Tema Rengi:** \`${config.accentColorHex}\`  •  ${toneMeta.emoji} **Üslup:** \`${toneMeta.label}\``,
+          `> 🖼️ **Kapak Görseli:** ${bannerText}  •  📚 **Son Sayı:** \`#${config.issueNumber}\``,
+          '',
+          `**📅 Takvim & Ödül**`,
+          `> 📡 **Durum:** ${config.enabled ? '✅ Aktif' : '⏸️ Kapalı'}  •  📢 **Kanal:** ${channelText}`,
+          `> ⏰ **Yayın Zamanı:** \`Her ${weekdayLabel} ${hourLabel} (TR)\`  •  🔔 **Rol:** ${roleText}`,
+          `> 💎 **Köşe Ödülü:** \`+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName}\`  •  📊 **Sunucu Özeti:** ${config.showServerStats ? 'Açık' : 'Kapalı'}  •  🏷️ **Kazanan Etiketi:** ${config.mentionWinners ? 'Açık' : 'Kapalı'}`,
+          `> ✍️ **Bekleyen Özel Haber:** \`${config.customStories.length}/${ECONOMY_CONFIG.gazette.maxCustomStories}\``,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `**📰 Aktif Köşeler (${config.enabledCategories.length}/${ALL_GAZETTE_CATEGORIES.length})**`,
+          ...categoryLines,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:toggle_enabled')
+          .setLabel(config.enabled ? 'Gazeteyi Durdur' : 'Gazeteyi Aç')
+          .setEmoji(config.enabled ? '⏸️' : '▶️')
+          .setStyle(config.enabled ? ButtonStyle.Danger : ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:cycle_tone')
+          .setLabel(`Üslup: ${toneMeta.label.split(' ')[0]}`)
+          .setEmoji(toneMeta.emoji)
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:toggle_stats')
+          .setLabel(config.showServerStats ? 'Özet: Açık' : 'Özet: Kapalı')
+          .setEmoji('📊')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:toggle_mentions')
+          .setLabel(config.mentionWinners ? 'Etiket: Açık' : 'Etiket: Kapalı')
+          .setEmoji('🏷️')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:preview')
+          .setLabel('Canlı Önizle')
+          .setEmoji('👀')
+          .setStyle(ButtonStyle.Success),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('gazeteayar:toggle_cat')
+          .setPlaceholder('📰 Bir köşeyi hızlıca aç / kapat')
+          .setMinValues(1)
+          .setMaxValues(1)
+          .addOptions(
+            ALL_GAZETTE_CATEGORIES.map((cat) => {
+              const meta = GAZETTE_CATEGORY_META[cat];
+              const override = config.categoryOverrides[cat];
+              const enabled = config.enabledCategories.includes(cat);
+              return {
+                label: `${enabled ? '✅' : '❌'} ${override?.title ?? meta.defaultTitle}`,
+                value: cat,
+                description: meta.description.slice(0, 100),
+                emoji: override?.emoji ?? meta.defaultEmoji,
+              };
+            }),
+          ),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Detaylı düzenleme: `/gazete-ayar kimlik` · `/gazete-ayar takvim` · `/gazete-ayar kose` · `/gazete-ayar haber-ekle` · `/gazete-ayar yayinla`',
+      ),
+    );
+}

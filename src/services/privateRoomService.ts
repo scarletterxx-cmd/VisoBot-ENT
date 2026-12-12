@@ -489,7 +489,7 @@ export class PrivateRoomService {
       return {
         ok: false,
         code: 'ROOM_NOT_FOUND',
-        message: 'Aktif bir özel odan bulunamadı. Açmak için `/oda ac` kullanabilirsin.',
+        message: 'Aktif bir özel odan bulunamadı. Açmak için `/oda aç` kullanabilirsin.',
       };
     }
 

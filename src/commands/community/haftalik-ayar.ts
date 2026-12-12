@@ -7,11 +7,11 @@ import { buildWeeklyConfigCard } from '../../utils/weeklyUi.js';
 
 export const haftalikAyarCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('haftalik-ayar')
+    .setName('haftalık-ayar')
     .setDescription('Haftanın Yıldızları duyuru kanalını, ödülünü ve rol etiketini yönetir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut Haftanın Yıldızları ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut Haftanın Yıldızları ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
@@ -32,7 +32,7 @@ export const haftalikAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(
               `Her kategorinin 1. şampiyonuna verilecek ${ECONOMY_CONFIG.currencyName} (varsayılan: 25)`,
             )
@@ -47,16 +47,16 @@ export const haftalikAyarCommand: SlashCommand = {
             .setRequired(false),
         )
         .addBooleanOption((opt) =>
-          opt.setName('rol_sifirla').setDescription('Rol etiketini kaldır').setRequired(false),
+          opt.setName('rol_sıfırla').setDescription('Rol etiketini kaldır').setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('simdi-yayinla')
+        .setName('şimdi-yayınla')
         .setDescription('Bu haftanın yıldızları kartını şimdi kanalda yayınlar')
         .addBooleanOption((opt) =>
           opt
-            .setName('odul_dagit')
+            .setName('ödül_dağıt')
             .setDescription(
               'Kategori şampiyonlarına VisoPuan ödülü de dağıtılsın mı? (varsayılan: Hayır)',
             )
@@ -78,7 +78,7 @@ export const haftalikAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const subcommand = interaction.options.getSubcommand();
 
-    if (subcommand === 'goruntule') {
+    if (subcommand === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildWeeklyConfigCard(settings), true));
       return;
@@ -87,9 +87,9 @@ export const haftalikAyarCommand: SlashCommand = {
     if (subcommand === 'ayarla') {
       const enabled = interaction.options.getBoolean('durum');
       const channel = interaction.options.getChannel('kanal');
-      const rewardPoints = interaction.options.getInteger('odul');
+      const rewardPoints = interaction.options.getInteger('ödül');
       const role = interaction.options.getRole('rol');
-      const resetRole = interaction.options.getBoolean('rol_sifirla') ?? false;
+      const resetRole = interaction.options.getBoolean('rol_sıfırla') ?? false;
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(enabled !== null ? { weeklyEnabled: enabled } : {}),
@@ -102,8 +102,8 @@ export const haftalikAyarCommand: SlashCommand = {
       return;
     }
 
-    // subcommand === 'simdi-yayinla'
-    const distributeRewards = interaction.options.getBoolean('odul_dagit') ?? false;
+    // subcommand === 'şimdi-yayınla'
+    const distributeRewards = interaction.options.getBoolean('ödül_dağıt') ?? false;
     const result = await client.weekly.publishSummary(client, interaction.guildId, {
       distributeRewards,
     });

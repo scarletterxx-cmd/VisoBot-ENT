@@ -53,7 +53,7 @@ function buildCustomRoleCreateModal(): ModalBuilder {
         new TextInputBuilder()
           .setCustomId('icon_input')
           .setLabel('İkon: Emoji veya https:// PNG/JPG (Opsiyonel)')
-          .setPlaceholder('Örn: 🔥 veya https://... (dosya için /ozel-rol)')
+          .setPlaceholder('Örn: 🔥 veya https://... (dosya için /özel-rol)')
           .setStyle(TextInputStyle.Short)
           .setMaxLength(300)
           .setRequired(false),
@@ -344,7 +344,7 @@ async function handleCustomRoleBuyButton(interaction: ButtonInteraction): Promis
           description: [
             `<@&${res.roleId}> rolünün süresi ${expiryText} tarihine kadar uzatıldı!`,
             `> 💎 **Kalan Bakiye:** \`${res.newBalance} ${ECONOMY_CONFIG.currencyName}\``,
-            `-# Renk, gradyan veya ikonu ücretsiz değiştirmek için \`/ozel-rol duzenle\` kullanabilirsin.`,
+            `-# Renk, gradyan veya ikonu ücretsiz değiştirmek için \`/özel-rol düzenle\` kullanabilirsin.`,
           ].join('\n'),
           color: UI_COLORS.emerald,
         }),
@@ -462,7 +462,7 @@ export async function handleShopModal(interaction: ModalSubmitInteraction): Prom
   }
   lines.push(
     '',
-    '-# İstediğin zaman `/ozel-rol duzenle` ile adını, gradyanını veya dosya yükleyerek ikonunu ücretsiz değiştirebilirsin.',
+    '-# İstediğin zaman `/özel-rol düzenle` ile adını, gradyanını veya dosya yükleyerek ikonunu ücretsiz değiştirebilirsin.',
   );
 
   await interaction.editReply(

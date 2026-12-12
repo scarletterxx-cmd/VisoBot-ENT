@@ -30,6 +30,27 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       logger.debug({ err, guildId: message.guildId }, 'Failed recording weekly message');
     });
 
+    void (async () => {
+      let replyToUserId: string | null = null;
+      if (message.reference?.messageId) {
+        const replied =
+          message.mentions.repliedUser ??
+          (await message.fetchReference().catch(() => null))?.author ??
+          null;
+        if (replied && !replied.bot && replied.id !== message.author.id) {
+          replyToUserId = replied.id;
+        }
+      }
+      await client.gazette.recordMessage({
+        guildId: message.guildId,
+        userId: message.author.id,
+        contentLength: message.content.trim().length,
+        replyToUserId,
+      });
+    })().catch((err: unknown) => {
+      logger.debug({ err, guildId: message.guildId }, 'Failed recording gazette message metrics');
+    });
+
     // 1. Number Guess & Quick Event handling (when active in this channel)
     const guessOutcome = await client.numberGuess.handleGuess({
       guildId: message.guildId,
@@ -193,6 +214,9 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
 
     await message.react(settings.repReactionEmoji).catch(() => {});
     void client.weekly.recordRep(message.guildId, targetMessage.author.id).catch(() => {});
+    void client.gazette
+      .recordRep(message.guildId, message.author.id, targetMessage.author.id)
+      .catch(() => {});
 
     const recipientProfile = await client.engagement.getProfile(
       message.guildId,

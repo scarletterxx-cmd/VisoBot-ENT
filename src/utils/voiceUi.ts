@@ -199,7 +199,7 @@ export function buildVoiceConfigCard(settings: GuildSettings): ContainerBuilder 
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# İnce ayarlar için `/ses-ayar odul` ve `/ses-ayar happy-hour` komutlarını kullanabilirsin.',
+        '-# İnce ayarlar için `/ses-ayar ödül` ve `/ses-ayar happy-hour` komutlarını kullanabilirsin.',
       ),
     );
 }

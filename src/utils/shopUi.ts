@@ -71,7 +71,7 @@ export function buildShopCard(params: {
             const rolePreview = item.roleId ? `<@&${item.roleId}>` : item.name;
             return `• ${item.emoji} **${item.name}** (${rolePreview}) — \`${item.price} VP\` • \`${formatDurationBadge(item.durationDays)}\`${owned}`;
           })
-        : ['Bu sunucu için henüz renk rolü eklenmemiş. (`/magaza-ayar renk-ekle`)'];
+        : ['Bu sunucu için henüz renk rolü eklenmemiş. (`/mağaza-ayar rol-ekle`)'];
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -216,10 +216,10 @@ export function buildShopCard(params: {
 export function buildShopConfigCard(settings: GuildSettings, items: ShopItem[]): ContainerBuilder {
   const mainChatText = settings.mainChatChannelId
     ? `<#${settings.mainChatChannelId}>`
-    : '`Ayarlı değil (/magaza-ayar sohbet-kanali)`';
+    : '`Ayarlı değil (/mağaza-ayar sohbet-kanalı)`';
   const shopChannelText = settings.shopChannelId
     ? `<#${settings.shopChannelId}>`
-    : '`Ayarlı değil (/magaza-ayar magaza-kanali)`';
+    : '`Ayarlı değil (/mağaza-ayar mağaza-kanalı)`';
 
   const itemLines = items.slice(0, 20).map((item) => {
     const status = item.enabled ? '✅' : '❌';
@@ -247,7 +247,7 @@ export function buildShopConfigCard(settings: GuildSettings, items: ShopItem[]):
     .addSeparatorComponents(sep(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Düzenlemek için `/magaza-ayar magaza-kanali`, `/magaza-ayar fiyat`, `/magaza-ayar sohbet-kanali`, `/magaza-ayar rol-ekle` komutlarını kullan.',
+        '-# Düzenlemek için `/mağaza-ayar mağaza-kanalı`, `/mağaza-ayar fiyat`, `/mağaza-ayar sohbet-kanalı`, `/mağaza-ayar rol-ekle` komutlarını kullan.',
       ),
     );
 }

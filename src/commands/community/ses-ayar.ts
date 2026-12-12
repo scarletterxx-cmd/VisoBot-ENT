@@ -11,11 +11,11 @@ export const sesAyarCommand: SlashCommand = {
     .setDescription('Sunucunun ses aktifliği ve Ses Happy Hour ayarlarını yönetir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut ses aktivitesi ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut ses aktivitesi ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('odul')
+        .setName('ödül')
         .setDescription('Ses kanalı aktiflik ödülünü ve kurallarını ayarlar')
         .addBooleanOption((opt) =>
           opt.setName('durum').setDescription('Ses aktifliği ödülü açık/kapalı').setRequired(false),
@@ -38,7 +38,7 @@ export const sesAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('min_kisi')
+            .setName('min_kişi')
             .setDescription(
               'Sürenin işlemesi için kanalda gereken minimum aktif üye (varsayılan: 2)',
             )
@@ -56,7 +56,7 @@ export const sesAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('kisi_sayisi')
+            .setName('kişi_sayısı')
             .setDescription('Başlaması için gereken aktif üye sayısı (varsayılan: 4)')
             .setMinValue(2)
             .setMaxValue(50)
@@ -64,7 +64,7 @@ export const sesAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Katılımcı başına ${ECONOMY_CONFIG.currencyName} ödülü (varsayılan: 5)`)
             .setMinValue(1)
             .setMaxValue(50)
@@ -72,7 +72,7 @@ export const sesAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('sans')
+            .setName('şans')
             .setDescription('Her saat başı (xx:00) başlama ihtimali yüzdesi (varsayılan: 30)')
             .setMinValue(1)
             .setMaxValue(100)
@@ -86,14 +86,14 @@ export const sesAyarCommand: SlashCommand = {
         )
         .addChannelOption((opt) =>
           opt
-            .setName('duyuru_kanali')
+            .setName('duyuru_kanalı')
             .setDescription('Ses Happy Hour duyurularının yapılacağı metin kanalı')
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setRequired(false),
         )
         .addBooleanOption((opt) =>
           opt
-            .setName('kanal_sifirla')
+            .setName('kanal_sıfırla')
             .setDescription('Özel duyuru kanalını temizle')
             .setRequired(false),
         ),
@@ -113,17 +113,17 @@ export const sesAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const subcommand = interaction.options.getSubcommand();
 
-    if (subcommand === 'goruntule') {
+    if (subcommand === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildVoiceConfigCard(settings), true));
       return;
     }
 
-    if (subcommand === 'odul') {
+    if (subcommand === 'ödül') {
       const enabled = interaction.options.getBoolean('durum');
       const minutes = interaction.options.getInteger('dakika');
       const points = interaction.options.getInteger('visopuan');
-      const minMembers = interaction.options.getInteger('min_kisi');
+      const minMembers = interaction.options.getInteger('min_kişi');
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(enabled !== null ? { voiceActivityEnabled: enabled } : {}),
@@ -138,12 +138,12 @@ export const sesAyarCommand: SlashCommand = {
 
     if (subcommand === 'happy-hour') {
       const enabled = interaction.options.getBoolean('durum');
-      const triggerUsers = interaction.options.getInteger('kisi_sayisi');
-      const rewardPoints = interaction.options.getInteger('odul');
-      const chancePercent = interaction.options.getInteger('sans');
+      const triggerUsers = interaction.options.getInteger('kişi_sayısı');
+      const rewardPoints = interaction.options.getInteger('ödül');
+      const chancePercent = interaction.options.getInteger('şans');
       const mentionUsers = interaction.options.getBoolean('etiket');
-      const channel = interaction.options.getChannel('duyuru_kanali');
-      const resetChannel = interaction.options.getBoolean('kanal_sifirla') ?? false;
+      const channel = interaction.options.getChannel('duyuru_kanalı');
+      const resetChannel = interaction.options.getBoolean('kanal_sıfırla') ?? false;
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(enabled !== null ? { voiceHappyHourEnabled: enabled } : {}),

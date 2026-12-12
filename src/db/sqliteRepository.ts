@@ -5,6 +5,13 @@ import type {
   AutoEventMode,
   ChatPermKey,
   ClaimDailyOutcome,
+  GazetteCategoryKey,
+  GazetteCategoryOverride,
+  GazetteConfig,
+  GazetteCustomStory,
+  GazettePairMetrics,
+  GazetteTone,
+  GazetteUserMetrics,
   GiveRepResult,
   GuildSettings,
   LeaderboardCategory,
@@ -1357,6 +1364,320 @@ export class SqliteRepository implements BotRepository {
         voiceMinutes: r.voice_minutes,
         repCount: r.rep_count,
         eventWins: r.event_wins,
+        updatedAt: r.updated_at,
+      })),
+    );
+  }
+
+  getGazetteConfig(guildId: string): Promise<GazetteConfig | null> {
+    const row = this.db.prepare('SELECT * FROM gazette_configs WHERE guild_id = ?').get(guildId) as
+      | {
+          guild_id: string;
+          enabled: number;
+          channel_id: string | null;
+          mention_role_id: string | null;
+          paper_name: string;
+          subtitle: string;
+          accent_color_hex: string;
+          tone: string;
+          banner_url: string | null;
+          footer_text: string | null;
+          publish_weekday: number;
+          publish_hour: number;
+          reward_points: number;
+          mention_winners: number;
+          show_server_stats: number;
+          enabled_categories: string;
+          category_overrides: string;
+          custom_stories: string;
+          issue_number: number;
+          last_published_week: string | null;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+
+    let enabledCategories: GazetteCategoryKey[] = [];
+    try {
+      const parsed = JSON.parse(row.enabled_categories) as unknown;
+      if (Array.isArray(parsed)) {
+        enabledCategories = parsed.filter((x): x is GazetteCategoryKey => typeof x === 'string');
+      }
+    } catch {
+      enabledCategories = [];
+    }
+
+    let categoryOverrides: Partial<Record<GazetteCategoryKey, GazetteCategoryOverride>> = {};
+    try {
+      const parsed = JSON.parse(row.category_overrides) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        categoryOverrides = parsed;
+      }
+    } catch {
+      categoryOverrides = {};
+    }
+
+    let customStories: GazetteCustomStory[] = [];
+    try {
+      const parsed = JSON.parse(row.custom_stories) as unknown;
+      if (Array.isArray(parsed)) {
+        customStories = parsed as GazetteCustomStory[];
+      }
+    } catch {
+      customStories = [];
+    }
+
+    const tone: GazetteTone = row.tone === 'resmi' || row.tone === 'kaos' ? row.tone : 'magazin';
+
+    return Promise.resolve({
+      guildId: row.guild_id,
+      enabled: row.enabled === 1,
+      channelId: row.channel_id,
+      mentionRoleId: row.mention_role_id,
+      paperName: row.paper_name,
+      subtitle: row.subtitle,
+      accentColorHex: row.accent_color_hex,
+      tone,
+      bannerUrl: row.banner_url,
+      footerText: row.footer_text,
+      publishWeekday: row.publish_weekday,
+      publishHour: row.publish_hour,
+      rewardPoints: row.reward_points,
+      mentionWinners: row.mention_winners === 1,
+      showServerStats: row.show_server_stats === 1,
+      enabledCategories,
+      categoryOverrides,
+      customStories,
+      issueNumber: row.issue_number,
+      lastPublishedWeek: row.last_published_week,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertGazetteConfig(config: GazetteConfig): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO gazette_configs (
+           guild_id, enabled, channel_id, mention_role_id, paper_name, subtitle,
+           accent_color_hex, tone, banner_url, footer_text, publish_weekday, publish_hour,
+           reward_points, mention_winners, show_server_stats, enabled_categories,
+           category_overrides, custom_stories, issue_number, last_published_week, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           channel_id = excluded.channel_id,
+           mention_role_id = excluded.mention_role_id,
+           paper_name = excluded.paper_name,
+           subtitle = excluded.subtitle,
+           accent_color_hex = excluded.accent_color_hex,
+           tone = excluded.tone,
+           banner_url = excluded.banner_url,
+           footer_text = excluded.footer_text,
+           publish_weekday = excluded.publish_weekday,
+           publish_hour = excluded.publish_hour,
+           reward_points = excluded.reward_points,
+           mention_winners = excluded.mention_winners,
+           show_server_stats = excluded.show_server_stats,
+           enabled_categories = excluded.enabled_categories,
+           category_overrides = excluded.category_overrides,
+           custom_stories = excluded.custom_stories,
+           issue_number = excluded.issue_number,
+           last_published_week = excluded.last_published_week,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        config.guildId,
+        config.enabled ? 1 : 0,
+        config.channelId,
+        config.mentionRoleId,
+        config.paperName,
+        config.subtitle,
+        config.accentColorHex,
+        config.tone,
+        config.bannerUrl,
+        config.footerText,
+        config.publishWeekday,
+        config.publishHour,
+        config.rewardPoints,
+        config.mentionWinners ? 1 : 0,
+        config.showServerStats ? 1 : 0,
+        JSON.stringify(config.enabledCategories),
+        JSON.stringify(config.categoryOverrides),
+        JSON.stringify(config.customStories),
+        config.issueNumber,
+        config.lastPublishedWeek,
+        config.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  incrementGazetteMetrics(params: {
+    guildId: string;
+    weekKey: string;
+    userId: string;
+    messagesDelta?: number;
+    charsDelta?: number;
+    nightMessagesDelta?: number;
+    nightVoiceMinutesDelta?: number;
+    voiceSessionMinutes?: number;
+    repliesReceivedDelta?: number;
+    reactionsGivenDelta?: number;
+    starboardDelta?: number;
+    repDelta?: number;
+    timestamp: number;
+  }): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO gazette_weekly_metrics (
+           guild_id, week_key, user_id, messages, total_chars, night_messages,
+           night_voice_minutes, longest_voice_session_minutes, replies_received,
+           reactions_given, starboard_count, rep_count, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, week_key, user_id) DO UPDATE SET
+           messages = gazette_weekly_metrics.messages + excluded.messages,
+           total_chars = gazette_weekly_metrics.total_chars + excluded.total_chars,
+           night_messages = gazette_weekly_metrics.night_messages + excluded.night_messages,
+           night_voice_minutes = gazette_weekly_metrics.night_voice_minutes + excluded.night_voice_minutes,
+           longest_voice_session_minutes = MAX(
+             gazette_weekly_metrics.longest_voice_session_minutes,
+             excluded.longest_voice_session_minutes
+           ),
+           replies_received = gazette_weekly_metrics.replies_received + excluded.replies_received,
+           reactions_given = gazette_weekly_metrics.reactions_given + excluded.reactions_given,
+           starboard_count = gazette_weekly_metrics.starboard_count + excluded.starboard_count,
+           rep_count = gazette_weekly_metrics.rep_count + excluded.rep_count,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        params.guildId,
+        params.weekKey,
+        params.userId,
+        params.messagesDelta ?? 0,
+        params.charsDelta ?? 0,
+        params.nightMessagesDelta ?? 0,
+        params.nightVoiceMinutesDelta ?? 0,
+        params.voiceSessionMinutes ?? 0,
+        params.repliesReceivedDelta ?? 0,
+        params.reactionsGivenDelta ?? 0,
+        params.starboardDelta ?? 0,
+        params.repDelta ?? 0,
+        params.timestamp,
+      );
+    return Promise.resolve();
+  }
+
+  incrementGazettePair(params: {
+    guildId: string;
+    weekKey: string;
+    userA: string;
+    userB: string;
+    replyDelta?: number;
+    repDelta?: number;
+    scoreDelta: number;
+    timestamp: number;
+  }): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO gazette_weekly_pairs (
+           guild_id, week_key, user_a, user_b, reply_count, rep_count, score, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, week_key, user_a, user_b) DO UPDATE SET
+           reply_count = gazette_weekly_pairs.reply_count + excluded.reply_count,
+           rep_count = gazette_weekly_pairs.rep_count + excluded.rep_count,
+           score = gazette_weekly_pairs.score + excluded.score,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        params.guildId,
+        params.weekKey,
+        params.userA,
+        params.userB,
+        params.replyDelta ?? 0,
+        params.repDelta ?? 0,
+        params.scoreDelta,
+        params.timestamp,
+      );
+    return Promise.resolve();
+  }
+
+  getGazetteWeekMetrics(guildId: string, weekKey: string): Promise<GazetteUserMetrics[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT guild_id, week_key, user_id, messages, total_chars, night_messages,
+                night_voice_minutes, longest_voice_session_minutes, replies_received,
+                reactions_given, starboard_count, rep_count, updated_at
+         FROM gazette_weekly_metrics
+         WHERE guild_id = ? AND week_key = ?`,
+      )
+      .all(guildId, weekKey) as unknown as Array<{
+      guild_id: string;
+      week_key: string;
+      user_id: string;
+      messages: number;
+      total_chars: number;
+      night_messages: number;
+      night_voice_minutes: number;
+      longest_voice_session_minutes: number;
+      replies_received: number;
+      reactions_given: number;
+      starboard_count: number;
+      rep_count: number;
+      updated_at: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((r) => ({
+        guildId: r.guild_id,
+        weekKey: r.week_key,
+        userId: r.user_id,
+        messages: r.messages,
+        totalChars: r.total_chars,
+        nightMessages: r.night_messages,
+        nightVoiceMinutes: r.night_voice_minutes,
+        longestVoiceSessionMinutes: r.longest_voice_session_minutes,
+        repliesReceived: r.replies_received,
+        reactionsGiven: r.reactions_given,
+        starboardCount: r.starboard_count,
+        repCount: r.rep_count,
+        updatedAt: r.updated_at,
+      })),
+    );
+  }
+
+  getGazetteWeekPairs(
+    guildId: string,
+    weekKey: string,
+    limit: number,
+  ): Promise<GazettePairMetrics[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT guild_id, week_key, user_a, user_b, reply_count, rep_count, score, updated_at
+         FROM gazette_weekly_pairs
+         WHERE guild_id = ? AND week_key = ? AND score > 0
+         ORDER BY score DESC, updated_at ASC
+         LIMIT ?`,
+      )
+      .all(guildId, weekKey, limit) as unknown as Array<{
+      guild_id: string;
+      week_key: string;
+      user_a: string;
+      user_b: string;
+      reply_count: number;
+      rep_count: number;
+      score: number;
+      updated_at: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((r) => ({
+        guildId: r.guild_id,
+        weekKey: r.week_key,
+        userA: r.user_a,
+        userB: r.user_b,
+        replyCount: r.reply_count,
+        repCount: r.rep_count,
+        score: r.score,
         updatedAt: r.updated_at,
       })),
     );

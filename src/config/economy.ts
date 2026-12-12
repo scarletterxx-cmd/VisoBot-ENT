@@ -31,6 +31,11 @@ export function getRepRank(repCount: number): RepRank {
   return REP_RANKS.find((rank) => repCount >= rank.minRep) ?? REP_RANKS[REP_RANKS.length - 1]!;
 }
 
+export function getNextRepRank(repCount: number): RepRank | null {
+  const ascending = [...REP_RANKS].reverse();
+  return ascending.find((rank) => rank.minRep > repCount) ?? null;
+}
+
 export const ECONOMY_CONFIG = {
   currencyName: 'VisoPuan',
   rep: {
@@ -127,7 +132,7 @@ export const ECONOMY_CONFIG = {
   },
   welcome: {
     defaultWelcomeMessage:
-      'Sunucumuza hoş geldin {user}! Sohbete katılıp `/gunluk` ve `/rep` ile VisoPuan kazanmaya başlayabilirsin.',
+      'Sunucumuza hoş geldin {user}! Sohbete katılıp `/günlük` ve `/rep` ile VisoPuan kazanmaya başlayabilirsin.',
     defaultBoostRewardPoints: 50,
     defaultBoostMessage: '{user} sunucumuza **Boost** basarak destek oldu! Harikasın, teşekkürler!',
   },
@@ -153,6 +158,19 @@ export const ECONOMY_CONFIG = {
     announceWeekday: 0,
     announceHour: 21,
     messageCountCooldownMs: 3_000,
+  },
+  gazette: {
+    defaultPaperName: 'VisoGazete',
+    defaultSubtitle: 'Sunucunun Haftalık Magazin & Dedikodu Bülteni',
+    defaultAccentColorHex: '#F59E0B',
+    defaultPublishWeekday: 0, // Sunday
+    defaultPublishHour: 20, // 20:00 Europe/Istanbul
+    defaultRewardPoints: 15,
+    nightStartHour: 2, // 02:00
+    nightEndHour: 6, // 06:00 (exclusive: 02:00 - 05:59)
+    maxCustomStories: 3,
+    maxCharsPerMessage: 500,
+    minChatterboxMessages: 15,
   },
 } as const;
 

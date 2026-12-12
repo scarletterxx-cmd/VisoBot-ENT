@@ -165,7 +165,7 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
         const card = buildInfoCard({
           title: 'ℹ️ Aktif Odan Yok',
           description:
-            'Henüz sahibi veya moderatörü olduğun aktif bir özel oda yok. Açmak için **Özel Oda Mağazası** butonuna tıklayabilir veya `/oda ac` kullanabilirsin.',
+            'Henüz sahibi veya moderatörü olduğun aktif bir özel oda yok. Açmak için **Özel Oda Mağazası** butonuna tıklayabilir veya `/oda aç` kullanabilirsin.',
           color: UI_COLORS.amber,
         });
         await interaction.reply(v2Payload(card, true));

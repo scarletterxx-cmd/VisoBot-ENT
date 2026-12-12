@@ -438,7 +438,7 @@ export function buildRoomInfoGuideCard(
       new TextDisplayBuilder().setContent(
         [
           `**💎 ${ECONOMY_CONFIG.currencyName} & Rep Nasıl Kazanılır?**`,
-          `• \`/gunluk\` — Her gün **+${ECONOMY_CONFIG.daily.basePoints} ${ECONOMY_CONFIG.currencyName}** *(7. günde +${ECONOMY_CONFIG.daily.milestoneBonusPoints} bonus)*`,
+          `• \`/günlük\` — Her gün **+${ECONOMY_CONFIG.daily.basePoints} ${ECONOMY_CONFIG.currencyName}** *(7. günde +${ECONOMY_CONFIG.daily.milestoneBonusPoints} bonus)*`,
           `• \`/rep\` veya mesaja \`+1\` / \`+rep\` / \`teşekkür\` yanıtı — **+1 Rep** & **+${settings.repRewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
           `• **Tatlı Saat** — Sohbette aynı dakika içinde ${ECONOMY_CONFIG.happyHour.triggerUniqueUsers} kişi konuşursa %${ECONOMY_CONFIG.happyHour.triggerChancePercent} şansla başlar; yazanlara **+${ECONOMY_CONFIG.happyHour.rewardPoints} ${ECONOMY_CONFIG.currencyName}**`,
           `• **Sayı Tahmini & Hızlı Etkinlikler** — Etkinlik sohbetinde kazananlar **+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}** kazanır`,
@@ -477,7 +477,7 @@ export function buildRoomInfoGuideCard(
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Aşağıdaki butonlardan mağazayı açabilir veya `/oda ac` · `/oda panel` · `/oda uzat` komutlarını kullanabilirsin.',
+        '-# Aşağıdaki butonlardan mağazayı açabilir veya `/oda aç` · `/oda panel` · `/oda uzat` komutlarını kullanabilirsin.',
       ),
     );
 

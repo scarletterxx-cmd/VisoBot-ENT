@@ -233,3 +233,79 @@ export interface WeeklyUserStats {
   eventWins: number;
   updatedAt: number;
 }
+
+export type GazetteCategoryKey =
+  | 'night_owl'
+  | 'voice_marathon'
+  | 'best_duo'
+  | 'silent_killer'
+  | 'chatterbox'
+  | 'star_magnet'
+  | 'emoji_king';
+
+export type GazetteTone = 'magazin' | 'resmi' | 'kaos';
+
+export interface GazetteCategoryOverride {
+  emoji?: string;
+  title?: string;
+  template?: string;
+}
+
+export interface GazetteCustomStory {
+  id: string;
+  title: string;
+  body: string;
+  authorId: string;
+  createdAt: number;
+}
+
+export interface GazetteConfig {
+  guildId: string;
+  enabled: boolean;
+  channelId: string | null;
+  mentionRoleId: string | null;
+  paperName: string;
+  subtitle: string;
+  accentColorHex: string;
+  tone: GazetteTone;
+  bannerUrl: string | null;
+  footerText: string | null;
+  publishWeekday: number;
+  publishHour: number;
+  rewardPoints: number;
+  mentionWinners: boolean;
+  showServerStats: boolean;
+  enabledCategories: GazetteCategoryKey[];
+  categoryOverrides: Partial<Record<GazetteCategoryKey, GazetteCategoryOverride>>;
+  customStories: GazetteCustomStory[];
+  issueNumber: number;
+  lastPublishedWeek: string | null;
+  updatedAt: number;
+}
+
+export interface GazetteUserMetrics {
+  guildId: string;
+  weekKey: string;
+  userId: string;
+  messages: number;
+  totalChars: number;
+  nightMessages: number;
+  nightVoiceMinutes: number;
+  longestVoiceSessionMinutes: number;
+  repliesReceived: number;
+  reactionsGiven: number;
+  starboardCount: number;
+  repCount: number;
+  updatedAt: number;
+}
+
+export interface GazettePairMetrics {
+  guildId: string;
+  weekKey: string;
+  userA: string;
+  userB: string;
+  replyCount: number;
+  repCount: number;
+  score: number;
+  updatedAt: number;
+}

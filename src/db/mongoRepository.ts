@@ -3,6 +3,9 @@ import type { RepTagKey } from '../config/economy.js';
 import type { BotRepository } from './repository.js';
 import type {
   ClaimDailyOutcome,
+  GazetteConfig,
+  GazettePairMetrics,
+  GazetteUserMetrics,
   GiveRepResult,
   GuildSettings,
   LeaderboardCategory,
@@ -56,6 +59,9 @@ export class MongoRepository implements BotRepository {
   private readonly userPurchases: Collection<UserPurchaseDoc>;
   private readonly starboardEntries: Collection<StarboardEntry>;
   private readonly weeklyStats: Collection<WeeklyUserStats>;
+  private readonly gazetteConfigs: Collection<GazetteConfig>;
+  private readonly gazetteMetrics: Collection<GazetteUserMetrics>;
+  private readonly gazettePairs: Collection<GazettePairMetrics>;
 
   private constructor(client: MongoClient, dbName: string) {
     this.client = client;
@@ -69,6 +75,9 @@ export class MongoRepository implements BotRepository {
     this.userPurchases = this.db.collection<UserPurchaseDoc>('user_purchases');
     this.starboardEntries = this.db.collection<StarboardEntry>('starboard_entries');
     this.weeklyStats = this.db.collection<WeeklyUserStats>('weekly_stats');
+    this.gazetteConfigs = this.db.collection<GazetteConfig>('gazette_configs');
+    this.gazetteMetrics = this.db.collection<GazetteUserMetrics>('gazette_weekly_metrics');
+    this.gazettePairs = this.db.collection<GazettePairMetrics>('gazette_weekly_pairs');
   }
 
   static async connect(uri: string, dbName: string): Promise<MongoRepository> {
@@ -96,6 +105,14 @@ export class MongoRepository implements BotRepository {
       this.starboardEntries.createIndex({ guildId: 1, sourceMessageId: 1 }, { unique: true }),
       this.weeklyStats.createIndex({ guildId: 1, weekKey: 1, userId: 1 }, { unique: true }),
       this.weeklyStats.createIndex({ guildId: 1, weekKey: 1 }),
+      this.gazetteConfigs.createIndex({ guildId: 1 }, { unique: true }),
+      this.gazetteMetrics.createIndex({ guildId: 1, weekKey: 1, userId: 1 }, { unique: true }),
+      this.gazetteMetrics.createIndex({ guildId: 1, weekKey: 1 }),
+      this.gazettePairs.createIndex(
+        { guildId: 1, weekKey: 1, userA: 1, userB: 1 },
+        { unique: true },
+      ),
+      this.gazettePairs.createIndex({ guildId: 1, weekKey: 1, score: -1 }),
     ]);
   }
 
@@ -846,6 +863,174 @@ export class MongoRepository implements BotRepository {
       voiceMinutes: d.voiceMinutes ?? 0,
       repCount: d.repCount ?? 0,
       eventWins: d.eventWins ?? 0,
+      updatedAt: d.updatedAt ?? 0,
+    }));
+  }
+
+  async getGazetteConfig(guildId: string): Promise<GazetteConfig | null> {
+    const doc = await this.gazetteConfigs.findOne({ guildId }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async upsertGazetteConfig(config: GazetteConfig): Promise<void> {
+    await this.gazetteConfigs.updateOne(
+      { guildId: config.guildId },
+      { $set: { ...config } },
+      { upsert: true },
+    );
+  }
+
+  async incrementGazetteMetrics(params: {
+    guildId: string;
+    weekKey: string;
+    userId: string;
+    messagesDelta?: number;
+    charsDelta?: number;
+    nightMessagesDelta?: number;
+    nightVoiceMinutesDelta?: number;
+    voiceSessionMinutes?: number;
+    repliesReceivedDelta?: number;
+    reactionsGivenDelta?: number;
+    starboardDelta?: number;
+    repDelta?: number;
+    timestamp: number;
+  }): Promise<void> {
+    const inc: Record<string, number> = {};
+    const max: Record<string, number> = {};
+    const setOnInsert: Record<string, string | number> = {
+      guildId: params.guildId,
+      weekKey: params.weekKey,
+      userId: params.userId,
+      messages: 0,
+      totalChars: 0,
+      nightMessages: 0,
+      nightVoiceMinutes: 0,
+      longestVoiceSessionMinutes: 0,
+      repliesReceived: 0,
+      reactionsGiven: 0,
+      starboardCount: 0,
+      repCount: 0,
+    };
+
+    const applyInc = (field: string, delta?: number): void => {
+      if (delta && delta !== 0) {
+        inc[field] = delta;
+        delete setOnInsert[field];
+      }
+    };
+
+    applyInc('messages', params.messagesDelta);
+    applyInc('totalChars', params.charsDelta);
+    applyInc('nightMessages', params.nightMessagesDelta);
+    applyInc('nightVoiceMinutes', params.nightVoiceMinutesDelta);
+    applyInc('repliesReceived', params.repliesReceivedDelta);
+    applyInc('reactionsGiven', params.reactionsGivenDelta);
+    applyInc('starboardCount', params.starboardDelta);
+    applyInc('repCount', params.repDelta);
+
+    if (params.voiceSessionMinutes && params.voiceSessionMinutes > 0) {
+      max.longestVoiceSessionMinutes = params.voiceSessionMinutes;
+      delete setOnInsert.longestVoiceSessionMinutes;
+    }
+
+    const update: Record<string, unknown> = {
+      $setOnInsert: setOnInsert,
+      $set: { updatedAt: params.timestamp },
+    };
+    if (Object.keys(inc).length > 0) update.$inc = inc;
+    if (Object.keys(max).length > 0) update.$max = max;
+
+    await this.gazetteMetrics.updateOne(
+      { guildId: params.guildId, weekKey: params.weekKey, userId: params.userId },
+      update,
+      { upsert: true },
+    );
+  }
+
+  async incrementGazettePair(params: {
+    guildId: string;
+    weekKey: string;
+    userA: string;
+    userB: string;
+    replyDelta?: number;
+    repDelta?: number;
+    scoreDelta: number;
+    timestamp: number;
+  }): Promise<void> {
+    const inc: Record<string, number> = { score: params.scoreDelta };
+    const setOnInsert: Record<string, string | number> = {
+      guildId: params.guildId,
+      weekKey: params.weekKey,
+      userA: params.userA,
+      userB: params.userB,
+      replyCount: 0,
+      repCount: 0,
+    };
+
+    if (params.replyDelta && params.replyDelta !== 0) {
+      inc.replyCount = params.replyDelta;
+      delete setOnInsert.replyCount;
+    }
+    if (params.repDelta && params.repDelta !== 0) {
+      inc.repCount = params.repDelta;
+      delete setOnInsert.repCount;
+    }
+
+    await this.gazettePairs.updateOne(
+      {
+        guildId: params.guildId,
+        weekKey: params.weekKey,
+        userA: params.userA,
+        userB: params.userB,
+      },
+      {
+        $setOnInsert: setOnInsert,
+        $inc: inc,
+        $set: { updatedAt: params.timestamp },
+      },
+      { upsert: true },
+    );
+  }
+
+  async getGazetteWeekMetrics(guildId: string, weekKey: string): Promise<GazetteUserMetrics[]> {
+    const docs = await this.gazetteMetrics
+      .find({ guildId, weekKey }, { projection: { _id: 0 } })
+      .toArray();
+    return docs.map((d) => ({
+      guildId: d.guildId,
+      weekKey: d.weekKey,
+      userId: d.userId,
+      messages: d.messages ?? 0,
+      totalChars: d.totalChars ?? 0,
+      nightMessages: d.nightMessages ?? 0,
+      nightVoiceMinutes: d.nightVoiceMinutes ?? 0,
+      longestVoiceSessionMinutes: d.longestVoiceSessionMinutes ?? 0,
+      repliesReceived: d.repliesReceived ?? 0,
+      reactionsGiven: d.reactionsGiven ?? 0,
+      starboardCount: d.starboardCount ?? 0,
+      repCount: d.repCount ?? 0,
+      updatedAt: d.updatedAt ?? 0,
+    }));
+  }
+
+  async getGazetteWeekPairs(
+    guildId: string,
+    weekKey: string,
+    limit: number,
+  ): Promise<GazettePairMetrics[]> {
+    const docs = await this.gazettePairs
+      .find({ guildId, weekKey, score: { $gt: 0 } }, { projection: { _id: 0 } })
+      .sort({ score: -1, updatedAt: 1 })
+      .limit(limit)
+      .toArray();
+    return docs.map((d) => ({
+      guildId: d.guildId,
+      weekKey: d.weekKey,
+      userA: d.userA,
+      userB: d.userB,
+      replyCount: d.replyCount ?? 0,
+      repCount: d.repCount ?? 0,
+      score: d.score ?? 0,
       updatedAt: d.updatedAt ?? 0,
     }));
   }

@@ -26,12 +26,13 @@ function formatCategoryBlock(
   formatMetric: (entry: WeeklyUserStats) => string,
 ): string {
   if (entries.length === 0) {
-    return `**${title}**\n-# Bu hafta henüz kayıt yok.`;
+    return `**${title}**\n> -# Bu hafta henüz kayıt yok.`;
   }
 
   const rows = entries.map((entry, idx) => {
     const medal = MEDALS[idx] ?? `\`#${idx + 1}\``;
-    return `${medal} <@${entry.userId}> — ${formatMetric(entry)}`;
+    const prefix = idx === 0 ? '> 👑 ' : '> ';
+    return `${prefix}${medal} <@${entry.userId}> — ${formatMetric(entry)}`;
   });
 
   return `**${title}**\n${rows.join('\n')}`;
@@ -83,7 +84,7 @@ export function buildWeeklyChampionsCard(params: {
       new TextDisplayBuilder().setContent(
         isFinalAnnouncement
           ? '-# Yeni hafta Pazartesi 00:00 itibarıyla sıfırdan başlar — tüm şampiyonları tebrikler!'
-          : '-# Canlı tabloyu istediğin zaman `/haftanin-yildizlari` komutuyla takip edebilirsin.',
+          : '-# Canlı tabloyu istediğin zaman `/haftanın-yıldızları` komutuyla takip edebilirsin.',
       ),
     );
 }
@@ -91,7 +92,7 @@ export function buildWeeklyChampionsCard(params: {
 export function buildWeeklyConfigCard(settings: GuildSettings): ContainerBuilder {
   const channelText = settings.weeklyChannelId
     ? `<#${settings.weeklyChannelId}>`
-    : '`Ayarlı değil (/haftalik-ayar ayarla)`';
+    : '`Ayarlı değil (/haftalık-ayar ayarla)`';
   const roleText = settings.weeklyRoleId ? `<@&${settings.weeklyRoleId}>` : '`Ayarlı değil`';
 
   return new ContainerBuilder()
@@ -128,7 +129,7 @@ export function buildWeeklyConfigCard(settings: GuildSettings): ContainerBuilder
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Ayarlar için `/haftalik-ayar ayarla`, hemen duyurmak için `/haftalik-ayar simdi-yayinla` kullan.',
+        '-# Ayarlar için `/haftalık-ayar ayarla`, hemen duyurmak için `/haftalık-ayar şimdi-yayınla` kullan.',
       ),
     );
 }

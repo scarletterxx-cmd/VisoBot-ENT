@@ -6,7 +6,7 @@ import { buildDailyCard, buildInfoCard, UI_COLORS, v2Payload } from '../../utils
 
 export const gunlukCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('gunluk')
+    .setName('günlük')
     .setDescription('Günlük serini devam ettir ve +5 VisoPuan kazan'),
   cooldown: 5,
   async execute(interaction) {

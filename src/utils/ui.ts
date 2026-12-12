@@ -13,7 +13,13 @@ import {
   TextDisplayBuilder,
   ThumbnailBuilder,
 } from 'discord.js';
-import { ECONOMY_CONFIG, getRepRank, REP_TAGS, type RepTagKey } from '../config/economy.js';
+import {
+  ECONOMY_CONFIG,
+  getNextRepRank,
+  getRepRank,
+  REP_TAGS,
+  type RepTagKey,
+} from '../config/economy.js';
 import type {
   GuildSettings,
   LeaderboardCategory,
@@ -311,6 +317,14 @@ export function buildDailyCard(params: {
   return container;
 }
 
+function getRankAccentColor(repCount: number): number {
+  if (repCount >= 75) return UI_COLORS.purple;
+  if (repCount >= 35) return UI_COLORS.gold;
+  if (repCount >= 15) return UI_COLORS.brand;
+  if (repCount >= 5) return UI_COLORS.cyan;
+  return UI_COLORS.emerald;
+}
+
 export function buildProfileCard(params: {
   username: string;
   avatarUrl: string;
@@ -321,6 +335,7 @@ export function buildProfileCard(params: {
   activeTab: 'reps' | 'points';
 }): ContainerBuilder {
   const rank = getRepRank(params.profile.repCount);
+  const nextRank = getNextRepRank(params.profile.repCount);
   const interval = ECONOMY_CONFIG.daily.milestoneIntervalDays;
   const cycleDay =
     params.profile.streakCount === 0
@@ -329,32 +344,57 @@ export function buildProfileCard(params: {
         ? interval
         : params.profile.streakCount % interval;
 
+  const rankProgressLine = nextRank
+    ? (() => {
+        const span = Math.max(1, nextRank.minRep - rank.minRep);
+        const progress = Math.max(0, params.profile.repCount - rank.minRep);
+        const remaining = Math.max(0, nextRank.minRep - params.profile.repCount);
+        return [
+          `**Rütbe İlerlemesi:** ${rank.emoji} ${rank.title}  →  ${nextRank.emoji} ${nextRank.title}`,
+          `${buildProgressBar(progress, span, 8)}  \`${params.profile.repCount}/${nextRank.minRep} Rep\` *(${remaining} kaldı)*`,
+        ].join('\n');
+      })()
+    : `**Rütbe İlerlemesi:** ✨ **Maksimum Rütbe!** *(Topluluk Efsanesi)*`;
+
+  const headerLines = [
+    `## ${rank.emoji} ${params.username}`,
+    `**${rank.title}**  •  <@${params.profile.userId}>`,
+    rankProgressLine,
+  ];
+
+  const statsLines = [
+    `> ⭐ **Rep:** \`${params.profile.repCount}\`   •   💎 **${ECONOMY_CONFIG.currencyName}:** \`${params.profile.visoPoints}\``,
+    `> 🎙️ **Ses Aktifliği:** \`${formatMinutesTr(params.profile.voiceMinutes)}\``,
+    `> 🔥 **Günlük Seri:** \`${params.profile.streakCount} gün\`  *(En iyi: \`${params.profile.bestStreak} gün\`)*`,
+    `> 🎯 **${interval} Günlük Bonus:** ${buildProgressBar(cycleDay, interval, interval)}  \`${cycleDay}/${interval}\``,
+  ];
+
   const tagSummary = (Object.keys(REP_TAGS) as RepTagKey[])
     .map((key) => {
       const count = params.tagCounts[key] ?? 0;
-      return count > 0 ? `${REP_TAGS[key].emoji} \`${count}\`` : null;
+      return count > 0 ? `${REP_TAGS[key].emoji} ${REP_TAGS[key].label} \`${count}\`` : null;
     })
     .filter((v): v is string => v !== null)
     .join('  •  ');
 
-  const summaryLines = [
-    `## ${rank.emoji} ${params.username}`,
-    `**Rütbe:** ${rank.title}`,
-    `⭐ **Rep:** \`${params.profile.repCount}\`   •   💎 **${ECONOMY_CONFIG.currencyName}:** \`${params.profile.visoPoints}\``,
-    `🔥 **Seri:** \`${params.profile.streakCount} gün\` (En iyi: \`${params.profile.bestStreak}\`) ${buildProgressBar(cycleDay, interval, interval)}`,
-    `🎙️ **Ses Süresi:** \`${formatMinutesTr(params.profile.voiceMinutes)}\``,
-  ];
-
   if (tagSummary) {
-    summaryLines.push(`**Rozet Dağılımı:** ${tagSummary}`);
+    statsLines.push(`> 🏅 **Takdir Rozetleri:** ${tagSummary}`);
+  }
+
+  if (params.profile.repCardMessage) {
+    statsLines.push(`> 💬 *"${params.profile.repCardMessage}"*`);
   }
 
   const container = new ContainerBuilder()
-    .setAccentColor(UI_COLORS.brand)
+    .setAccentColor(getRankAccentColor(params.profile.repCount))
     .addSectionComponents(
       new SectionBuilder()
-        .addTextDisplayComponents(new TextDisplayBuilder().setContent(summaryLines.join('\n')))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')))
         .setThumbnailAccessory(new ThumbnailBuilder().setURL(params.avatarUrl)),
+    )
+    .addSeparatorComponents(separator())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`**📊 Profil Özeti**\n${statsLines.join('\n')}`),
     )
     .addSeparatorComponents(separator());
 
@@ -363,11 +403,11 @@ export function buildProfileCard(params: {
       params.recentReps.length > 0
         ? params.recentReps.map((entry) => {
             const unix = Math.floor(entry.createdAt / 1000);
-            const tagBadge = entry.tag ? `${REP_TAGS[entry.tag].emoji} ` : '';
+            const tagBadge = entry.tag ? `${REP_TAGS[entry.tag].emoji} ` : '⭐ ';
             const reasonText = entry.reason ? ` — *${entry.reason}*` : '';
-            return `• ${tagBadge}<@${entry.fromUserId}> (<t:${unix}:R>)${reasonText}`;
+            return `> ${tagBadge}<@${entry.fromUserId}> • <t:${unix}:R>${reasonText}`;
           })
-        : ['Henüz rep alınmamış. Sohbette yardım ederek veya `/rep` ile kazanabilirsin!'];
+        : ['-# Henüz rep alınmamış. Sohbette yardım ederek veya `/rep` ile kazanabilirsin!'];
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`**📋 Son Alınan Repler**\n${repLines.join('\n')}`),
@@ -377,10 +417,11 @@ export function buildProfileCard(params: {
       params.recentTransactions.length > 0
         ? params.recentTransactions.map((tx) => {
             const unix = Math.floor(tx.createdAt / 1000);
+            const icon = tx.amount >= 0 ? '🟢' : '🔴';
             const sign = tx.amount >= 0 ? `+${tx.amount}` : `${tx.amount}`;
-            return `• \`${sign} ${ECONOMY_CONFIG.currencyName}\` — ${formatTransactionReason(tx.reason)} (<t:${unix}:R>)`;
+            return `> ${icon} \`${sign} ${ECONOMY_CONFIG.currencyName}\` — ${formatTransactionReason(tx.reason)} • <t:${unix}:R>`;
           })
-        : [`Henüz ${ECONOMY_CONFIG.currencyName} hareketi yok.`];
+        : [`-# Henüz ${ECONOMY_CONFIG.currencyName} hareketi yok.`];
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -389,20 +430,27 @@ export function buildProfileCard(params: {
     );
   }
 
-  container.addActionRowComponents(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`profil:${params.profile.userId}:reps`)
-        .setLabel('Son Repler')
-        .setEmoji('📋')
-        .setStyle(params.activeTab === 'reps' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-      new ButtonBuilder()
-        .setCustomId(`profil:${params.profile.userId}:points`)
-        .setLabel('Puan Geçmişi')
-        .setEmoji('💎')
-        .setStyle(params.activeTab === 'points' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    ),
-  );
+  container
+    .addSeparatorComponents(separator(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`profil:${params.profile.userId}:reps`)
+          .setLabel('Son Repler')
+          .setEmoji('📋')
+          .setStyle(params.activeTab === 'reps' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`profil:${params.profile.userId}:points`)
+          .setLabel('Puan Geçmişi')
+          .setEmoji('💎')
+          .setStyle(params.activeTab === 'points' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# 💡 `/rep-kart ayarla` ile profiline söz ekleyebilir, `/sıralama` ile sunucu tablosuna bakabilirsin.',
+      ),
+    );
 
   return container;
 }
@@ -443,6 +491,9 @@ function formatTransactionReason(reason: string): string {
   if (reason === 'starboard') {
     return 'Starboard (Efsane Anlar) Ödülü';
   }
+  if (reason === 'gazette_featured') {
+    return '🗞️ VisoGazete Baskı Ödülü';
+  }
   if (reason.startsWith('weekly_champion:')) {
     const cat = reason.slice('weekly_champion:'.length);
     const labelMap: Record<string, string> = {
@@ -466,27 +517,35 @@ const LEADERBOARD_META: Record<
   LeaderboardCategory,
   {
     title: string;
+    subtitle: string;
     color: number;
     formatValue: (e: LeaderboardEntry) => string;
   }
 > = {
   rep: {
     title: '⭐ Rep Sıralaması',
+    subtitle: 'Toplulukta en çok takdir edilen ve güven kazanan üyeler',
     color: UI_COLORS.gold,
-    formatValue: (e) => `\`${e.repCount} Rep\` (${getRepRank(e.repCount).emoji})`,
+    formatValue: (e) => {
+      const rank = getRepRank(e.repCount);
+      return `\`${e.repCount} Rep\` • ${rank.emoji} ${rank.title}`;
+    },
   },
   visopuan: {
     title: `💎 ${ECONOMY_CONFIG.currencyName} Sıralaması`,
+    subtitle: `Sunucunun en zengin ${ECONOMY_CONFIG.currencyName} bakiyesine sahip üyeleri`,
     color: UI_COLORS.cyan,
     formatValue: (e) => `\`${e.visoPoints} ${ECONOMY_CONFIG.currencyName}\``,
   },
   seri: {
     title: '🔥 Günlük Seri Sıralaması',
+    subtitle: 'Günlük ödülünü aksatmadan en uzun seriyi koruyan üyeler',
     color: UI_COLORS.amber,
-    formatValue: (e) => `\`${e.streakCount} gün\` (En iyi: ${e.bestStreak})`,
+    formatValue: (e) => `\`${e.streakCount} gün\` *(En iyi: ${e.bestStreak})*`,
   },
   ses: {
     title: '🎙️ Ses Aktifliği Sıralaması',
+    subtitle: 'Ses kanallarında en çok aktif vakit geçiren üyeler',
     color: UI_COLORS.purple,
     formatValue: (e) => `\`${formatMinutesTr(e.voiceMinutes)}\``,
   },
@@ -494,26 +553,80 @@ const LEADERBOARD_META: Record<
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
+export interface LeaderboardCardOptions {
+  leaderAvatarUrl?: string;
+  viewerUserId?: string;
+  guildName?: string;
+}
+
 export function buildLeaderboardCard(
   category: LeaderboardCategory,
   entries: LeaderboardEntry[],
+  options: LeaderboardCardOptions = {},
 ): ContainerBuilder {
   const meta = LEADERBOARD_META[category];
-  const body =
-    entries.length > 0
-      ? entries
-          .map((entry, idx) => {
-            const medal = MEDALS[idx] ?? `\`#${idx + 1}\``;
-            return `${medal} <@${entry.userId}> — ${meta.formatValue(entry)}`;
-          })
-          .join('\n')
-      : 'Henüz sıralamaya girecek veri yok. Sohbete veya ses kanallarına katılıp `/gunluk` veya `/rep` ile başla!';
+  const headerLines = [
+    `## 🏆 ${meta.title}`,
+    options.guildName ? `**${options.guildName}** • ${meta.subtitle}` : meta.subtitle,
+  ];
 
-  return new ContainerBuilder()
-    .setAccentColor(meta.color)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${meta.title}`))
-    .addSeparatorComponents(separator())
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+  const container = new ContainerBuilder().setAccentColor(meta.color);
+
+  if (options.leaderAvatarUrl && entries.length > 0) {
+    const leader = entries[0]!;
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            [
+              ...headerLines,
+              `👑 **Lider:** <@${leader.userId}> — ${meta.formatValue(leader)}`,
+            ].join('\n'),
+          ),
+        )
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(options.leaderAvatarUrl)),
+    );
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')));
+  }
+
+  container.addSeparatorComponents(separator());
+
+  if (entries.length === 0) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Henüz sıralamaya girecek veri yok. Sohbete veya ses kanallarına katılıp `/günlük` veya `/rep` ile başla!',
+      ),
+    );
+  } else {
+    const podium = entries.slice(0, 3);
+    const rest = entries.slice(3);
+
+    const formatRow = (entry: LeaderboardEntry, idx: number, isPodium: boolean) => {
+      const badge = isPodium
+        ? (MEDALS[idx] ?? `\`#${idx + 1}\``)
+        : `\`#${String(idx + 1).padStart(2, '0')}\``;
+      const isViewer = options.viewerUserId && entry.userId === options.viewerUserId;
+      const viewerTag = isViewer ? '  ◀️ **Sen**' : '';
+      const prefix = isPodium ? '> ' : '';
+      return `${prefix}${badge} <@${entry.userId}> — ${meta.formatValue(entry)}${viewerTag}`;
+    };
+
+    const podiumBlock = `**👑 Podyum • İlk 3**\n${podium.map((e, i) => formatRow(e, i, true)).join('\n')}`;
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(podiumBlock));
+
+    if (rest.length > 0) {
+      container
+        .addSeparatorComponents(separator(false))
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            `**📊 İlk 10 Listesi**\n${rest.map((e, i) => formatRow(e, i + 3, false)).join('\n')}`,
+          ),
+        );
+    }
+  }
+
+  container
     .addSeparatorComponents(separator(false))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -538,7 +651,14 @@ export function buildLeaderboardCard(
           .setEmoji('🎙️')
           .setStyle(category === 'ses' ? ButtonStyle.Primary : ButtonStyle.Secondary),
       ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# 💡 Aşağıdaki butonlarla kategoriler arasında geçiş yapabilir, `/profil` ile kendi detaylarına bakabilirsin.',
+      ),
     );
+
+  return container;
 }
 
 export function buildHappyHourStartCard(params: {
@@ -648,7 +768,7 @@ export function buildRepConfigCard(settings: GuildSettings): ContainerBuilder {
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Süre, ödül, emoji ve log kanalı için `/rep-ayar bekleme`, `/rep-ayar odul`, `/rep-ayar kanal` komutlarını kullan.',
+        '-# Süre, ödül, emoji ve log kanalı için `/rep-ayar bekleme`, `/rep-ayar ödül`, `/rep-ayar kanal` komutlarını kullan.',
       ),
     );
 }

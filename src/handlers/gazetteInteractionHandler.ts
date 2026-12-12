@@ -1,0 +1,129 @@
+import {
+  PermissionFlagsBits,
+  type ButtonInteraction,
+  type StringSelectMenuInteraction,
+} from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
+import type { GazetteCategoryKey, GazetteTone } from '../db/types.js';
+import { ALL_GAZETTE_CATEGORIES } from '../services/gazetteService.js';
+import {
+  buildGazetteAdminPanelCard,
+  buildGazetteEditionCard,
+  buildGazettePersonalReportCard,
+} from '../utils/gazetteUi.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
+
+const TONE_CYCLE: readonly GazetteTone[] = ['magazin', 'resmi', 'kaos'];
+
+export async function handleGazetteButton(interaction: ButtonInteraction): Promise<boolean> {
+  const [namespace, action, arg] = interaction.customId.split(':');
+  if (namespace !== 'gazete' && namespace !== 'gazeteayar') return false;
+  if (!interaction.inGuild() || !interaction.guildId) return true;
+
+  const client = interaction.client as VisoClient;
+
+  if (namespace === 'gazete') {
+    const weekKey = arg || client.gazette.getCurrentWeekKey();
+
+    if (action === 'mystats') {
+      const [config, report] = await Promise.all([
+        client.gazette.getConfig(interaction.guildId),
+        client.gazette.getPersonalReport(interaction.guildId, interaction.user.id, weekKey),
+      ]);
+      const card = buildGazettePersonalReportCard({
+        paperName: config.paperName,
+        userId: interaction.user.id,
+        report,
+      });
+      await interaction.reply(v2Payload(card, true));
+      return true;
+    }
+
+    if (action === 'refresh') {
+      const edition = await client.gazette.buildEdition(interaction.guildId, weekKey);
+      const card = buildGazetteEditionCard({ edition, isPreview: true });
+      await interaction.update({ components: [card] });
+      return true;
+    }
+
+    return true;
+  }
+
+  // Admin panel buttons (gazeteayar:*)
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+    const card = buildInfoCard({
+      title: '🔒 Yetki Yetersiz',
+      description:
+        'Gazete ayarlarını değiştirmek için **Sunucuyu Yönet** yetkisine sahip olmalısın.',
+      color: UI_COLORS.rose,
+    });
+    await interaction.reply(v2Payload(card, true));
+    return true;
+  }
+
+  if (action === 'preview') {
+    const edition = await client.gazette.buildEdition(interaction.guildId);
+    const card = buildGazetteEditionCard({ edition, isPreview: true });
+    await interaction.reply({
+      ...v2Payload(card, true),
+      allowedMentions: { users: [], roles: [] },
+    });
+    return true;
+  }
+
+  const current = await client.gazette.getConfig(interaction.guildId);
+  let updated = current;
+
+  if (action === 'toggle_enabled') {
+    updated = await client.gazette.updateConfig(interaction.guildId, { enabled: !current.enabled });
+  } else if (action === 'cycle_tone') {
+    const idx = TONE_CYCLE.indexOf(current.tone);
+    const nextTone = TONE_CYCLE[(idx + 1) % TONE_CYCLE.length] ?? 'magazin';
+    updated = await client.gazette.updateConfig(interaction.guildId, { tone: nextTone });
+  } else if (action === 'toggle_stats') {
+    updated = await client.gazette.updateConfig(interaction.guildId, {
+      showServerStats: !current.showServerStats,
+    });
+  } else if (action === 'toggle_mentions') {
+    updated = await client.gazette.updateConfig(interaction.guildId, {
+      mentionWinners: !current.mentionWinners,
+    });
+  }
+
+  await interaction.update({
+    components: [buildGazetteAdminPanelCard(updated)],
+  });
+  return true;
+}
+
+export async function handleGazetteSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<boolean> {
+  const [namespace, action] = interaction.customId.split(':');
+  if (namespace !== 'gazeteayar') return false;
+  if (!interaction.inGuild() || !interaction.guildId) return true;
+
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+    const card = buildInfoCard({
+      title: '🔒 Yetki Yetersiz',
+      description:
+        'Gazete köşelerini düzenlemek için **Sunucuyu Yönet** yetkisine sahip olmalısın.',
+      color: UI_COLORS.rose,
+    });
+    await interaction.reply(v2Payload(card, true));
+    return true;
+  }
+
+  if (action === 'toggle_cat') {
+    const selected = interaction.values[0] as GazetteCategoryKey | undefined;
+    if (!selected || !ALL_GAZETTE_CATEGORIES.includes(selected)) return true;
+
+    const client = interaction.client as VisoClient;
+    const { config } = await client.gazette.toggleCategory(interaction.guildId, selected);
+    await interaction.update({
+      components: [buildGazetteAdminPanelCard(config)],
+    });
+  }
+
+  return true;
+}

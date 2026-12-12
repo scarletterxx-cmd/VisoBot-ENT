@@ -12,7 +12,7 @@ export const etkinlikAyarCommand: SlashCommand = {
     .setDescription('Etkinlik sohbet kanalını ve otomatik Sayı Tahmini ayarlarını yönetir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut etkinlik sohbeti ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut etkinlik sohbeti ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
@@ -34,7 +34,7 @@ export const etkinlikAyarCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('sayi-tahmini')
+        .setName('sayı-tahmini')
         .setDescription('Otomatik Sayı Tahmini etkinliği ayarlarını özelleştirir')
         .addBooleanOption((opt) =>
           opt.setName('durum').setDescription('Otomatik turlar açık/kapalı').setRequired(false),
@@ -57,7 +57,7 @@ export const etkinlikAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Kazanan üyenin alacağı ${ECONOMY_CONFIG.currencyName}`)
             .setMinValue(1)
             .setMaxValue(500)
@@ -65,7 +65,7 @@ export const etkinlikAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('aralik_dakika')
+            .setName('aralık_dakika')
             .setDescription('Otomatik turlar arası bekleme (dakika, 5-1440)')
             .setMinValue(5)
             .setMaxValue(1440)
@@ -79,7 +79,7 @@ export const etkinlikAyarCommand: SlashCommand = {
         )
         .addBooleanOption((opt) =>
           opt
-            .setName('rol_sifirla')
+            .setName('rol_sıfırla')
             .setDescription('Etkinlik rol etiketini kaldır')
             .setRequired(false),
         )
@@ -109,7 +109,7 @@ export const etkinlikAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const sub = interaction.options.getSubcommand();
 
-    if (sub === 'goruntule') {
+    if (sub === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildEventConfigCard(settings), true));
       return;
@@ -127,15 +127,15 @@ export const etkinlikAyarCommand: SlashCommand = {
       return;
     }
 
-    if (sub === 'sayi-tahmini') {
+    if (sub === 'sayı-tahmini') {
       const current = await client.engagement.getGuildSettings(interaction.guildId);
       const enabled = interaction.options.getBoolean('durum');
       const min = interaction.options.getInteger('min');
       const max = interaction.options.getInteger('max');
-      const reward = interaction.options.getInteger('odul');
-      const intervalMin = interaction.options.getInteger('aralik_dakika');
+      const reward = interaction.options.getInteger('ödül');
+      const intervalMin = interaction.options.getInteger('aralık_dakika');
       const role = interaction.options.getRole('rol');
-      const resetRole = interaction.options.getBoolean('rol_sifirla') ?? false;
+      const resetRole = interaction.options.getBoolean('rol_sıfırla') ?? false;
       const mode = interaction.options.getString('mod') as 'all' | 'guess_only' | null;
 
       const nextMin = min ?? current.guessMin;

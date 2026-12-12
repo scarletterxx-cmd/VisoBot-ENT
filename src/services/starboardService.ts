@@ -52,16 +52,23 @@ export class StarboardService {
   private readonly repo: BotRepository;
   private readonly engagement: EngagementService;
   private readonly now: () => number;
+  private readonly onFeatured?: (guildId: string, authorId: string) => Promise<void>;
   private readonly inFlight = new Set<string>();
 
   constructor(
     repo: BotRepository,
     engagement: EngagementService,
-    options?: { now?: () => number },
+    options?: {
+      now?: () => number;
+      onFeatured?: (guildId: string, authorId: string) => Promise<void>;
+    },
   ) {
     this.repo = repo;
     this.engagement = engagement;
     this.now = options?.now ?? (() => Date.now());
+    if (options?.onFeatured) {
+      this.onFeatured = options.onFeatured;
+    }
   }
 
   async handleReactionChange(
@@ -205,6 +212,15 @@ export class StarboardService {
         createdAt: nowMs,
         updatedAt: nowMs,
       });
+
+      if (this.onFeatured) {
+        await this.onFeatured(message.guildId, message.author.id).catch((err: unknown) => {
+          logger.debug(
+            { err, guildId: message.guildId },
+            'Failed recording starboard gazette stat',
+          );
+        });
+      }
     } finally {
       this.inFlight.delete(lockKey);
     }

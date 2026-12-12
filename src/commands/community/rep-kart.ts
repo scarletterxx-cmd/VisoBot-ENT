@@ -48,7 +48,7 @@ export const repKartCommand: SlashCommand = {
         )
         .addAttachmentOption((opt) =>
           opt
-            .setName('fotograf')
+            .setName('fotoğraf')
             .setDescription(
               'Rep kartının altında çıkacak özel fotoğraf (PNG/JPG/GIF/WEBP, max 1.5 MB)',
             )
@@ -56,7 +56,7 @@ export const repKartCommand: SlashCommand = {
         )
         .addStringOption((opt) =>
           opt
-            .setName('gorsel_url')
+            .setName('görsel_url')
             .setDescription('Alternatif olarak doğrudan https:// görsel bağlantısı')
             .setMaxLength(500)
             .setRequired(false),
@@ -64,22 +64,22 @@ export const repKartCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('goruntule')
+        .setName('görüntüle')
         .setDescription('Kendi veya bir üyenin Rep Kartını önizler')
         .addUserOption((opt) =>
           opt
-            .setName('kullanici')
+            .setName('kullanıcı')
             .setDescription('Kartı görüntülenecek üye (varsayılan: sen)')
             .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('sifirla')
+        .setName('sıfırla')
         .setDescription('Özel Rep Kartı fotoğrafını veya mesajını sıfırlar')
         .addStringOption((opt) =>
           opt
-            .setName('bolum')
+            .setName('bölüm')
             .setDescription('Sıfırlanacak bölüm')
             .setRequired(false)
             .addChoices(
@@ -104,8 +104,8 @@ export const repKartCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const subcommand = interaction.options.getSubcommand();
 
-    if (subcommand === 'goruntule') {
-      const target = interaction.options.getUser('kullanici') ?? interaction.user;
+    if (subcommand === 'görüntüle') {
+      const target = interaction.options.getUser('kullanıcı') ?? interaction.user;
       if (target.bot) {
         const card = buildInfoCard({
           title: '🤖 Geçersiz Hedef',
@@ -141,8 +141,8 @@ export const repKartCommand: SlashCommand = {
       return;
     }
 
-    if (subcommand === 'sifirla') {
-      const section = interaction.options.getString('bolum') ?? 'hepsi';
+    if (subcommand === 'sıfırla') {
+      const section = interaction.options.getString('bölüm') ?? 'hepsi';
       const patch =
         section === 'fotograf'
           ? { repCardImageUrl: null, repCardImageData: null }
@@ -170,13 +170,13 @@ export const repKartCommand: SlashCommand = {
 
     // subcommand === 'ayarla'
     const messageInput = interaction.options.getString('mesaj');
-    const attachment = interaction.options.getAttachment('fotograf');
-    const imageUrlInput = interaction.options.getString('gorsel_url')?.trim() ?? null;
+    const attachment = interaction.options.getAttachment('fotoğraf');
+    const imageUrlInput = interaction.options.getString('görsel_url')?.trim() ?? null;
 
     if (messageInput === null && !attachment && !imageUrlInput) {
       const card = buildInfoCard({
         title: 'ℹ️ Bilgi Gerekli',
-        description: 'En az bir alan girmelisin: `mesaj`, `fotograf` veya `gorsel_url`.',
+        description: 'En az bir alan girmelisin: `mesaj`, `fotoğraf` veya `görsel_url`.',
         color: UI_COLORS.amber,
       });
       await interaction.reply(v2Payload(card, true));
@@ -187,7 +187,7 @@ export const repKartCommand: SlashCommand = {
       const card = buildInfoCard({
         title: '⚠️ Tek Görsel Seç',
         description:
-          'Aynı anda hem `fotograf` dosyası hem `gorsel_url` veremezsin; ikisinden birini seç.',
+          'Aynı anda hem `fotoğraf` dosyası hem `görsel_url` veremezsin; ikisinden birini seç.',
         color: UI_COLORS.rose,
       });
       await interaction.reply(v2Payload(card, true));
@@ -239,7 +239,7 @@ export const repKartCommand: SlashCommand = {
         const card = buildInfoCard({
           title: '⚠️ Dosya Çok Büyük',
           description:
-            'Yüklenen fotoğraf en fazla **1.5 MB** olabilir. Daha küçük bir görsel seç veya `gorsel_url` kullan.',
+            'Yüklenen fotoğraf en fazla **1.5 MB** olabilir. Daha küçük bir görsel seç veya `görsel_url` kullan.',
           color: UI_COLORS.rose,
         });
         await interaction.editReply(v2Payload(card, true));
@@ -262,7 +262,7 @@ export const repKartCommand: SlashCommand = {
         const card = buildInfoCard({
           title: '❌ Görsel Alınamadı',
           description:
-            'Yüklenen fotoğraf indirilirken bir sorun oluştu. Tekrar dene veya `gorsel_url` kullan.',
+            'Yüklenen fotoğraf indirilirken bir sorun oluştu. Tekrar dene veya `görsel_url` kullan.',
           color: UI_COLORS.rose,
         });
         await interaction.editReply(v2Payload(card, true));

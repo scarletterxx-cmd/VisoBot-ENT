@@ -384,7 +384,7 @@ export class ShopService {
         return {
           ok: false,
           message:
-            'Ana sohbet kanalı henüz ayarlanmamış. Bir yönetici `/magaza-ayar sohbet-kanali` ile seçmelidir.',
+            'Ana sohbet kanalı henüz ayarlanmamış. Bir yönetici `/mağaza-ayar sohbet-kanalı` ile seçmelidir.',
         };
       }
       targetChannelId = settings.mainChatChannelId;
@@ -780,7 +780,7 @@ export class ShopService {
       if (item.durationDays === null) {
         return {
           ok: false,
-          message: `Zaten kalıcı bir kişisel özel rolün var (<@&${existingRole.id}>). Düzenlemek için \`/ozel-rol duzenle\` kullanabilirsin.`,
+          message: `Zaten kalıcı bir kişisel özel rolün var (<@&${existingRole.id}>). Düzenlemek için \`/özel-rol düzenle\` kullanabilirsin.`,
         };
       }
 
@@ -927,7 +927,7 @@ export class ShopService {
       return {
         ok: false,
         message:
-          'Aktif bir kişisel özel rolün bulunmuyor. Önce `#mağaza` üzerinden veya `/ozel-rol olustur` ile satın almalısın.',
+          'Aktif bir kişisel özel rolün bulunmuyor. Önce `#mağaza` üzerinden veya `/özel-rol oluştur` ile satın almalısın.',
       };
     }
 

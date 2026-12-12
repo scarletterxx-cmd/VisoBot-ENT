@@ -8,11 +8,11 @@ import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export const ozelRolCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('ozel-rol')
+    .setName('özel-rol')
     .setDescription('Visored Star üyelerine özel kişisel rolünü oluştur, gradyan/ikon düzenle')
     .addSubcommand((sub) =>
       sub
-        .setName('olustur')
+        .setName('oluştur')
         .setDescription('Mağazadan kişisel özel rol oluşturur (sadece Visored Star)')
         .addStringOption((opt) =>
           opt
@@ -61,7 +61,7 @@ export const ozelRolCommand: SlashCommand = {
     )
     .addSubcommand((sub) =>
       sub
-        .setName('duzenle')
+        .setName('düzenle')
         .setDescription(
           'Mevcut kişisel özel rolünün adını, rengini, gradyanını veya ikonunu ücretsiz değiştirir',
         )
@@ -91,7 +91,7 @@ export const ozelRolCommand: SlashCommand = {
         )
         .addBooleanOption((opt) =>
           opt
-            .setName('gradyan_kaldir')
+            .setName('gradyan_kaldır')
             .setDescription('Gradyanı kapatıp düz renge dön')
             .setRequired(false),
         )
@@ -116,7 +116,7 @@ export const ozelRolCommand: SlashCommand = {
             .setRequired(false),
         )
         .addBooleanOption((opt) =>
-          opt.setName('ikon_kaldir').setDescription('Rol ikonunu kaldır').setRequired(false),
+          opt.setName('ikon_kaldır').setDescription('Rol ikonunu kaldır').setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -156,7 +156,7 @@ export const ozelRolCommand: SlashCommand = {
             buildInfoCard({
               title: '👑 Kişisel Özel Rolün Yok',
               description:
-                'Aktif bir kişisel özel rolün bulunmuyor. **🌟 Visored Star** isen `#mağaza` üzerinden veya `/ozel-rol olustur` ile açabilirsin.',
+                'Aktif bir kişisel özel rolün bulunmuyor. **🌟 Visored Star** isen `#mağaza` üzerinden veya `/özel-rol oluştur` ile açabilirsin.',
               color: UI_COLORS.amber,
             }),
             true,
@@ -187,7 +187,7 @@ export const ozelRolCommand: SlashCommand = {
               `> ⏳ **Bitiş:** ${expiry}`,
             ].join('\n'),
             color: UI_COLORS.purple,
-            footer: 'Ücretsiz düzenlemek için /ozel-rol duzenle kullanabilirsin.',
+            footer: 'Ücretsiz düzenlemek için /özel-rol düzenle kullanabilirsin.',
           }),
           true,
         ),
@@ -315,7 +315,7 @@ export const ozelRolCommand: SlashCommand = {
       iconBuffer = downloaded.buffer;
     }
 
-    if (sub === 'olustur') {
+    if (sub === 'oluştur') {
       const res = await client.shop.createOrExtendCustomRole({
         guild: interaction.guild,
         userId: interaction.user.id,
@@ -365,9 +365,9 @@ export const ozelRolCommand: SlashCommand = {
       return;
     }
 
-    // sub === 'duzenle'
-    const clearGradient = interaction.options.getBoolean('gradyan_kaldir') ?? false;
-    const clearIcon = interaction.options.getBoolean('ikon_kaldir') ?? false;
+    // sub === 'düzenle'
+    const clearGradient = interaction.options.getBoolean('gradyan_kaldır') ?? false;
+    const clearIcon = interaction.options.getBoolean('ikon_kaldır') ?? false;
 
     if (
       name === undefined &&

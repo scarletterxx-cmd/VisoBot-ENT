@@ -6,7 +6,7 @@ import { buildWeeklyChampionsCard } from '../../utils/weeklyUi.js';
 
 export const haftaninYildizlariCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('haftanin-yildizlari')
+    .setName('haftanın-yıldızları')
     .setDescription('Bu haftanın Mesaj, Ses, Rep ve Etkinlik şampiyonluk tablosunu gösterir'),
   cooldown: 5,
   async execute(interaction) {

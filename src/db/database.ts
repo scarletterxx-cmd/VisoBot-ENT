@@ -193,6 +193,65 @@ CREATE TABLE IF NOT EXISTS weekly_stats (
 
 CREATE INDEX IF NOT EXISTS idx_weekly_stats_week
   ON weekly_stats (guild_id, week_key);
+
+CREATE TABLE IF NOT EXISTS gazette_configs (
+  guild_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  channel_id TEXT,
+  mention_role_id TEXT,
+  paper_name TEXT NOT NULL DEFAULT 'VisoGazete',
+  subtitle TEXT NOT NULL DEFAULT 'Sunucunun Haftalık Magazin & Dedikodu Bülteni',
+  accent_color_hex TEXT NOT NULL DEFAULT '#F59E0B',
+  tone TEXT NOT NULL DEFAULT 'magazin',
+  banner_url TEXT,
+  footer_text TEXT,
+  publish_weekday INTEGER NOT NULL DEFAULT 0,
+  publish_hour INTEGER NOT NULL DEFAULT 20,
+  reward_points INTEGER NOT NULL DEFAULT 15,
+  mention_winners INTEGER NOT NULL DEFAULT 1,
+  show_server_stats INTEGER NOT NULL DEFAULT 1,
+  enabled_categories TEXT NOT NULL DEFAULT '[]',
+  category_overrides TEXT NOT NULL DEFAULT '{}',
+  custom_stories TEXT NOT NULL DEFAULT '[]',
+  issue_number INTEGER NOT NULL DEFAULT 0,
+  last_published_week TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS gazette_weekly_metrics (
+  guild_id TEXT NOT NULL,
+  week_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  messages INTEGER NOT NULL DEFAULT 0,
+  total_chars INTEGER NOT NULL DEFAULT 0,
+  night_messages INTEGER NOT NULL DEFAULT 0,
+  night_voice_minutes INTEGER NOT NULL DEFAULT 0,
+  longest_voice_session_minutes INTEGER NOT NULL DEFAULT 0,
+  replies_received INTEGER NOT NULL DEFAULT 0,
+  reactions_given INTEGER NOT NULL DEFAULT 0,
+  starboard_count INTEGER NOT NULL DEFAULT 0,
+  rep_count INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, week_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_gazette_metrics_week
+  ON gazette_weekly_metrics (guild_id, week_key);
+
+CREATE TABLE IF NOT EXISTS gazette_weekly_pairs (
+  guild_id TEXT NOT NULL,
+  week_key TEXT NOT NULL,
+  user_a TEXT NOT NULL,
+  user_b TEXT NOT NULL,
+  reply_count INTEGER NOT NULL DEFAULT 0,
+  rep_count INTEGER NOT NULL DEFAULT 0,
+  score INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, week_key, user_a, user_b)
+);
+
+CREATE INDEX IF NOT EXISTS idx_gazette_pairs_week
+  ON gazette_weekly_pairs (guild_id, week_key, score DESC);
 `;
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {

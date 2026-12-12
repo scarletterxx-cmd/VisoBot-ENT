@@ -6,7 +6,7 @@ import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export const magazaCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('magaza')
+    .setName('mağaza')
     .setDescription('VisoPuan ile renk rolleri, Visored Star ve ana sohbet yetkileri satın al')
     .addStringOption((opt) =>
       opt

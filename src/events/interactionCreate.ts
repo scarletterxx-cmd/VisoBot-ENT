@@ -7,6 +7,10 @@ import {
 } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import {
+  handleGazetteButton,
+  handleGazetteSelectMenu,
+} from '../handlers/gazetteInteractionHandler.js';
+import {
   handleRoomButton,
   handleRoomModal,
   handleRoomSelectMenu,
@@ -43,6 +47,10 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
   }
 
   if (await handleShopButton(interaction)) {
+    return;
+  }
+
+  if (await handleGazetteButton(interaction)) {
     return;
   }
 
@@ -112,8 +120,20 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     const category: LeaderboardCategory =
       arg1 === 'visopuan' || arg1 === 'seri' || arg1 === 'ses' ? arg1 : 'rep';
     const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
+    const leaderAvatarUrl = entries[0]
+      ? await client.users
+          .fetch(entries[0].userId)
+          .then((u) => u.displayAvatarURL())
+          .catch(() => undefined)
+      : undefined;
     await interaction.update({
-      components: [buildLeaderboardCard(category, entries)],
+      components: [
+        buildLeaderboardCard(category, entries, {
+          leaderAvatarUrl,
+          viewerUserId: interaction.user.id,
+          guildName: interaction.guild?.name,
+        }),
+      ],
     });
     return;
   }
@@ -140,7 +160,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     ]);
 
     const card = buildProfileCard({
-      username: targetUser.username,
+      username: targetUser.displayName,
       avatarUrl: targetUser.displayAvatarURL(),
       profile,
       recentReps,
@@ -282,6 +302,9 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
     if (interaction.isUserSelectMenu() || interaction.isStringSelectMenu()) {
       try {
         if (interaction.isStringSelectMenu() && (await handleShopSelectMenu(interaction))) {
+          return;
+        }
+        if (interaction.isStringSelectMenu() && (await handleGazetteSelectMenu(interaction))) {
           return;
         }
         await handleRoomSelectMenu(interaction);

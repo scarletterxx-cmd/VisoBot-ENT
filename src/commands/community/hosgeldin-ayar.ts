@@ -7,15 +7,15 @@ import { buildBoostCard, buildWelcomeCard, buildWelcomeConfigCard } from '../../
 
 export const hosgeldinAyarCommand: SlashCommand = {
   data: new SlashCommandBuilder()
-    .setName('hosgeldin-ayar')
+    .setName('hoşgeldin-ayar')
     .setDescription('Hoş Geldin karşılama kartı ve Sunucu Boost ödülü ayarlarını yönetir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut Hoş Geldin & Boost ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut Hoş Geldin & Boost ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
-        .setName('hosgeldin')
+        .setName('hoşgeldin')
         .setDescription('Yeni üye karşılama kanalını, mesajını ve otomatik rolünü ayarlar')
         .addBooleanOption((opt) =>
           opt.setName('durum').setDescription('Hoş Geldin sistemi açık/kapalı').setRequired(false),
@@ -42,7 +42,7 @@ export const hosgeldinAyarCommand: SlashCommand = {
         )
         .addBooleanOption((opt) =>
           opt
-            .setName('rol_sifirla')
+            .setName('rol_sıfırla')
             .setDescription('Otomatik hoş geldin rolünü kaldır')
             .setRequired(false),
         ),
@@ -65,7 +65,7 @@ export const hosgeldinAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(
               `Boost basana verilecek ${ECONOMY_CONFIG.currencyName} (varsayılan: 50)`,
             )
@@ -87,7 +87,7 @@ export const hosgeldinAyarCommand: SlashCommand = {
         .setDescription('Hoş Geldin veya Boost kartını önizleme olarak test eder')
         .addStringOption((opt) =>
           opt
-            .setName('tur')
+            .setName('tür')
             .setDescription('Test edilecek kart türü')
             .setRequired(true)
             .addChoices(
@@ -111,18 +111,18 @@ export const hosgeldinAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const subcommand = interaction.options.getSubcommand();
 
-    if (subcommand === 'goruntule') {
+    if (subcommand === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildWelcomeConfigCard(settings), true));
       return;
     }
 
-    if (subcommand === 'hosgeldin') {
+    if (subcommand === 'hoşgeldin') {
       const enabled = interaction.options.getBoolean('durum');
       const channel = interaction.options.getChannel('kanal');
       const message = interaction.options.getString('mesaj')?.trim();
       const autoRole = interaction.options.getRole('oto_rol');
-      const resetRole = interaction.options.getBoolean('rol_sifirla') ?? false;
+      const resetRole = interaction.options.getBoolean('rol_sıfırla') ?? false;
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
         ...(enabled !== null ? { welcomeEnabled: enabled } : {}),
@@ -142,7 +142,7 @@ export const hosgeldinAyarCommand: SlashCommand = {
     if (subcommand === 'boost') {
       const enabled = interaction.options.getBoolean('durum');
       const channel = interaction.options.getChannel('kanal');
-      const rewardPoints = interaction.options.getInteger('odul');
+      const rewardPoints = interaction.options.getInteger('ödül');
       const message = interaction.options.getString('mesaj')?.trim();
 
       const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
@@ -157,7 +157,7 @@ export const hosgeldinAyarCommand: SlashCommand = {
     }
 
     // subcommand === 'test'
-    const kind = interaction.options.getString('tur', true);
+    const kind = interaction.options.getString('tür', true);
     const [settings, profile] = await Promise.all([
       client.engagement.getGuildSettings(interaction.guildId),
       client.engagement.getProfile(interaction.guildId, interaction.user.id),

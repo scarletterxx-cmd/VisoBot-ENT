@@ -6,7 +6,10 @@ export const voiceStateUpdateEvent: BotEvent<Events.VoiceStateUpdate> = {
   name: Events.VoiceStateUpdate,
   async execute(oldState, newState) {
     const client = newState.client as VisoClient;
-    await client.voiceActivity.handleVoiceStateUpdate(oldState, newState);
+    await Promise.all([
+      client.voiceActivity.handleVoiceStateUpdate(oldState, newState),
+      client.gazette.handleVoiceStateUpdate(oldState, newState),
+    ]);
   },
 };
 

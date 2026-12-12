@@ -6,6 +6,9 @@ export const messageReactionAddEvent: BotEvent<Events.MessageReactionAdd> = {
   name: Events.MessageReactionAdd,
   async execute(reaction, user) {
     const client = reaction.client as VisoClient;
+    if (!user.bot && reaction.message.guildId) {
+      void client.gazette.recordReaction(reaction.message.guildId, user.id).catch(() => {});
+    }
     await client.starboard.handleReactionChange(reaction, user);
   },
 };

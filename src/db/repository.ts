@@ -1,6 +1,9 @@
 import type { RepTagKey } from '../config/economy.js';
 import type {
   ClaimDailyOutcome,
+  GazetteConfig,
+  GazettePairMetrics,
+  GazetteUserMetrics,
   GiveRepResult,
   GuildSettings,
   LeaderboardCategory,
@@ -149,6 +152,41 @@ export interface BotRepository {
     field: WeeklyCategory,
     limit: number,
   ): Promise<WeeklyUserStats[]>;
+
+  // Weekly VisoGazete
+  getGazetteConfig(guildId: string): Promise<GazetteConfig | null>;
+  upsertGazetteConfig(config: GazetteConfig): Promise<void>;
+  incrementGazetteMetrics(params: {
+    guildId: string;
+    weekKey: string;
+    userId: string;
+    messagesDelta?: number;
+    charsDelta?: number;
+    nightMessagesDelta?: number;
+    nightVoiceMinutesDelta?: number;
+    voiceSessionMinutes?: number;
+    repliesReceivedDelta?: number;
+    reactionsGivenDelta?: number;
+    starboardDelta?: number;
+    repDelta?: number;
+    timestamp: number;
+  }): Promise<void>;
+  incrementGazettePair(params: {
+    guildId: string;
+    weekKey: string;
+    userA: string;
+    userB: string;
+    replyDelta?: number;
+    repDelta?: number;
+    scoreDelta: number;
+    timestamp: number;
+  }): Promise<void>;
+  getGazetteWeekMetrics(guildId: string, weekKey: string): Promise<GazetteUserMetrics[]>;
+  getGazetteWeekPairs(
+    guildId: string,
+    weekKey: string,
+    limit: number,
+  ): Promise<GazettePairMetrics[]>;
 
   close(): Promise<void>;
 }

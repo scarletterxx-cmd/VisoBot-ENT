@@ -16,7 +16,7 @@ export const etkinlikCommand: SlashCommand = {
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
       sub
-        .setName('sayi-tahmini')
+        .setName('sayı-tahmini')
         .setDescription('Etkinlik kanalında Sayı Tahmini turu başlatır')
         .addChannelOption((opt) =>
           opt
@@ -43,7 +43,7 @@ export const etkinlikCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Kazanan ödülü (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(500)
@@ -63,7 +63,7 @@ export const etkinlikCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Kazanan ödülü (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(500)
@@ -83,7 +83,7 @@ export const etkinlikCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Kazanan ödülü (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(500)
@@ -103,7 +103,7 @@ export const etkinlikCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Kazanan ödülü (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(500)
@@ -123,7 +123,7 @@ export const etkinlikCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(`Kazanan ödülü (${ECONOMY_CONFIG.currencyName})`)
             .setMinValue(1)
             .setMaxValue(500)
@@ -147,9 +147,9 @@ export const etkinlikCommand: SlashCommand = {
     const settings = await client.engagement.getGuildSettings(interaction.guildId);
     const chosenChannel = interaction.options.getChannel('kanal');
     const targetChannelId = chosenChannel?.id ?? settings.eventChannelId ?? interaction.channelId;
-    const rewardPoints = interaction.options.getInteger('odul') ?? undefined;
+    const rewardPoints = interaction.options.getInteger('ödül') ?? undefined;
 
-    if (subcommand === 'sayi-tahmini') {
+    if (subcommand === 'sayı-tahmini') {
       const min = interaction.options.getInteger('min') ?? undefined;
       const max = interaction.options.getInteger('max') ?? undefined;
 

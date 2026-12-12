@@ -11,7 +11,7 @@ export const starboardAyarCommand: SlashCommand = {
     .setDescription('Starboard (Efsane Anlar) kanalını, tepki eşiğini ve ödülünü yönetir')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
-      sub.setName('goruntule').setDescription('Mevcut Starboard ayarlarını gösterir'),
+      sub.setName('görüntüle').setDescription('Mevcut Starboard ayarlarını gösterir'),
     )
     .addSubcommand((sub) =>
       sub
@@ -29,7 +29,7 @@ export const starboardAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('esik')
+            .setName('eşik')
             .setDescription('Starboarda düşmek için gereken minimum tepki sayısı (varsayılan: 5)')
             .setMinValue(1)
             .setMaxValue(50)
@@ -44,7 +44,7 @@ export const starboardAyarCommand: SlashCommand = {
         )
         .addIntegerOption((opt) =>
           opt
-            .setName('odul')
+            .setName('ödül')
             .setDescription(
               `Mesaj sahibine verilecek ${ECONOMY_CONFIG.currencyName} ödülü (varsayılan: 5)`,
             )
@@ -68,7 +68,7 @@ export const starboardAyarCommand: SlashCommand = {
     const client = interaction.client as VisoClient;
     const subcommand = interaction.options.getSubcommand();
 
-    if (subcommand === 'goruntule') {
+    if (subcommand === 'görüntüle') {
       const settings = await client.engagement.getGuildSettings(interaction.guildId);
       await interaction.reply(v2Payload(buildStarboardConfigCard(settings), true));
       return;
@@ -76,9 +76,9 @@ export const starboardAyarCommand: SlashCommand = {
 
     const enabled = interaction.options.getBoolean('durum');
     const channel = interaction.options.getChannel('kanal');
-    const threshold = interaction.options.getInteger('esik');
+    const threshold = interaction.options.getInteger('eşik');
     const emoji = interaction.options.getString('emoji')?.trim();
-    const rewardPoints = interaction.options.getInteger('odul');
+    const rewardPoints = interaction.options.getInteger('ödül');
 
     const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
       ...(enabled !== null ? { starboardEnabled: enabled } : {}),

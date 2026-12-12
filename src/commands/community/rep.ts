@@ -11,7 +11,7 @@ export const repCommand: SlashCommand = {
     .setName('rep')
     .setDescription('Bir üyeye itibar (+1 Rep) ve VisoPuan kazandırır')
     .addUserOption((option) =>
-      option.setName('kullanici').setDescription('Rep verilecek üye').setRequired(true),
+      option.setName('kullanıcı').setDescription('Rep verilecek üye').setRequired(true),
     )
     .addStringOption((option) =>
       option
@@ -44,7 +44,7 @@ export const repCommand: SlashCommand = {
       return;
     }
 
-    const target = interaction.options.getUser('kullanici', true);
+    const target = interaction.options.getUser('kullanıcı', true);
     if (target.bot) {
       const card = buildInfoCard({
         title: '🤖 Geçersiz Hedef',
@@ -96,6 +96,9 @@ export const repCommand: SlashCommand = {
 
     await interaction.deferReply();
     void client.weekly.recordRep(interaction.guildId, target.id).catch(() => {});
+    void client.gazette
+      .recordRep(interaction.guildId, interaction.user.id, target.id)
+      .catch(() => {});
 
     const [recipientProfile, settings] = await Promise.all([
       client.engagement.getProfile(interaction.guildId, target.id),

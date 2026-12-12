@@ -7,6 +7,7 @@ import type { BotRepository } from './db/repository.js';
 import { loadCommands } from './handlers/commandHandler.js';
 import { loadEvents } from './handlers/eventHandler.js';
 import { EngagementService } from './services/engagementService.js';
+import { GazetteService } from './services/gazetteService.js';
 import { HappyHourService } from './services/happyHourService.js';
 import { NumberGuessService } from './services/numberGuessService.js';
 import { PrivateRoomService } from './services/privateRoomService.js';
@@ -35,6 +36,7 @@ async function shutdown(signal: string): Promise<void> {
     activeClient.shop.dispose();
     activeClient.voiceActivity.dispose();
     activeClient.weekly.dispose();
+    activeClient.gazette.dispose();
     await activeClient.destroy();
   }
 
@@ -75,13 +77,23 @@ async function bootstrap(): Promise<void> {
   const numberGuess = new NumberGuessService(engagement);
   const quickEvents = new QuickEventService(engagement);
   const shop = new ShopService(repository, engagement);
-  const starboard = new StarboardService(repository, engagement);
+  const gazette = new GazetteService(repository, engagement, {
+    timeZone: env.BOT_TIMEZONE,
+  });
+  const starboard = new StarboardService(repository, engagement, {
+    onFeatured: (guildId, authorId) => gazette.recordStarboard(guildId, authorId),
+  });
   const weekly = new WeeklyChampionsService(repository, engagement, {
     timeZone: env.BOT_TIMEZONE,
   });
   const voiceActivity = new VoiceActivityService(engagement, {
     timeZone: env.BOT_TIMEZONE,
-    onVoiceMinute: (guildId, userId, minutes) => weekly.recordVoiceMinute(guildId, userId, minutes),
+    onVoiceMinute: async (guildId, userId, minutes) => {
+      await Promise.all([
+        weekly.recordVoiceMinute(guildId, userId, minutes),
+        gazette.recordVoiceMinute(guildId, userId, minutes),
+      ]);
+    },
   });
 
   const client = new VisoClient(
@@ -105,6 +117,7 @@ async function bootstrap(): Promise<void> {
     quickEvents,
     starboard,
     weekly,
+    gazette,
   );
   activeClient = client;
 
