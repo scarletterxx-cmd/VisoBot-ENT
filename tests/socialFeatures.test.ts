@@ -41,8 +41,8 @@ describe('BlindBuddyService & VibeCheckService', () => {
     return { engagement, blindBuddy, vibeCheck };
   }
 
-  it('pairs signups and auto-verifies stream_together_10 mission via voice ticks (no self-confirm)', async () => {
-    // random() = 0.25 -> picks index 1 ('stream_together_10', target 10 dk)
+  it('pairs signups and auto-verifies stream_together_90 mission via voice ticks (no self-confirm)', async () => {
+    // random() = 0.25 -> picks index 1 ('stream_together_90', target 90 dk)
     const { engagement, blindBuddy } = setup();
 
     // 3 users join -> should form a trio so nobody is left out
@@ -55,30 +55,30 @@ describe('BlindBuddyService & VibeCheckService', () => {
     if (!paired.ok) return;
     expect(paired.createdPairs).toHaveLength(1);
     expect(paired.createdPairs[0]?.memberIds).toHaveLength(3);
-    expect(paired.createdPairs[0]?.missionKey).toBe('stream_together_10');
+    expect(paired.createdPairs[0]?.missionKey).toBe('stream_together_90');
 
-    // Being in voice WITHOUT streaming should NOT progress a stream_together_10 mission
+    // Being in voice WITHOUT streaming should NOT progress a stream_together_90 mission
     const noStream = await blindBuddy.handleVoiceChannelTick(
       GUILD_ID,
       [
         { userId: 'u1', streaming: false, selfVideo: false },
         { userId: 'u2', streaming: false, selfVideo: false },
       ],
-      5,
+      30,
     );
     expect(noStream).toBe(0);
 
-    // Streaming together for 10 minutes auto-completes and awards +40 VP to every member
+    // Streaming together for 90 minutes auto-completes and awards +40 VP to every member
     await blindBuddy.handleVoiceChannelTick(
       GUILD_ID,
       [
         { userId: 'u1', streaming: true, selfVideo: false },
         { userId: 'u2', streaming: false, selfVideo: false },
       ],
-      6,
+      50,
     );
     const midState = await blindBuddy.getWeekState(GUILD_ID);
-    expect(midState.pairs[0]?.progress).toBe(6);
+    expect(midState.pairs[0]?.progress).toBe(50);
     expect(midState.pairs[0]?.completed).toBe(false);
 
     await blindBuddy.handleVoiceChannelTick(
@@ -87,10 +87,10 @@ describe('BlindBuddyService & VibeCheckService', () => {
         { userId: 'u1', streaming: true, selfVideo: false },
         { userId: 'u3', streaming: false, selfVideo: false },
       ],
-      4,
+      40,
     );
     const doneState = await blindBuddy.getWeekState(GUILD_ID);
-    expect(doneState.pairs[0]?.progress).toBe(10);
+    expect(doneState.pairs[0]?.progress).toBe(90);
     expect(doneState.pairs[0]?.completed).toBe(true);
 
     expect((await engagement.getProfile(GUILD_ID, 'u1')).visoPoints).toBe(40);

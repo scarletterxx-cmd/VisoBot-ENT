@@ -10,11 +10,11 @@ import { resolveDisplayNames } from '../utils/userNames.js';
 import type { EngagementService } from './engagementService.js';
 
 export type BlindBuddyMissionKey =
-  | 'voice_together_15'
-  | 'stream_together_10'
-  | 'camera_or_stream_5'
-  | 'chat_reply_6'
-  | 'rep_or_react_6';
+  | 'voice_together_180'
+  | 'stream_together_90'
+  | 'camera_or_stream_60'
+  | 'chat_reply_75'
+  | 'mutual_rep_4';
 
 export interface BlindBuddyMission {
   key: BlindBuddyMissionKey;
@@ -25,34 +25,34 @@ export interface BlindBuddyMission {
 
 export const BLIND_BUDDY_MISSIONS: readonly BlindBuddyMission[] = [
   {
-    key: 'voice_together_15',
-    text: '🎙️ Aynı ses odasında (kulaklık açık) birlikte 15 dakika vakit geçirin!',
-    target: 15,
+    key: 'voice_together_180',
+    text: '🎙️ Aynı ses odasında (kulaklık açık) birlikte toplam 3 saat (180 dk) vakit geçirin!',
+    target: 180,
     unit: 'dk',
   },
   {
-    key: 'stream_together_10',
-    text: '📺 Aynı ses odasında birbirinize ekran yayını (Go Live) açıp 10 dakika takılın!',
-    target: 10,
+    key: 'stream_together_90',
+    text: '📺 Aynı ses odasında birbirinize ekran yayını (Go Live) açıp toplam 90 dakika takılın!',
+    target: 90,
     unit: 'dk',
   },
   {
-    key: 'camera_or_stream_5',
-    text: '🎥 Aynı ses odasında kamera veya ekran yayını açık şekilde 5 dakika sohbet edin!',
-    target: 5,
+    key: 'camera_or_stream_60',
+    text: '🎥 Aynı ses odasında kamera veya ekran yayını açık şekilde toplam 60 dakika sohbet edin!',
+    target: 60,
     unit: 'dk',
   },
   {
-    key: 'chat_reply_6',
-    text: '💬 Sohbette birbirinizin mesajlarına toplam 6 kez yanıt (Reply) verin!',
-    target: 6,
+    key: 'chat_reply_75',
+    text: '💬 Sohbette birbirinizin mesajlarına toplam 75 kez yanıt (Reply) verin!',
+    target: 75,
     unit: 'yanıt',
   },
   {
-    key: 'rep_or_react_6',
-    text: '⭐ Birbirinize +1 Rep (+3 puan) veya mesajlarınıza tepki (+1 puan) ile toplam 6 puan toplayın!',
-    target: 6,
-    unit: 'puan',
+    key: 'mutual_rep_4',
+    text: '⭐ Hafta boyunca farklı günlerde birbirinize toplam 4 kez Rep verin!',
+    target: 4,
+    unit: 'Rep',
   },
 ];
 
@@ -85,7 +85,6 @@ export type BlindBuddySignupOutcome =
 
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const REPLY_COOLDOWN_MS = 10_000;
-const REACT_COOLDOWN_MS = 5_000;
 
 function normalizePair(
   pair: Partial<BlindBuddyPair> & { id: string; memberIds: string[] },
@@ -118,7 +117,6 @@ export class BlindBuddyService {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly replyCooldowns = new Map<string, number>();
-  private readonly reactCooldowns = new Map<string, number>();
   private checkTimer: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
   private checkInFlight = false;
@@ -442,11 +440,11 @@ export class BlindBuddyService {
       if (present.length < 2) continue;
 
       let qualifies = false;
-      if (pair.missionKey === 'voice_together_15') {
+      if (pair.missionKey === 'voice_together_180') {
         qualifies = true;
-      } else if (pair.missionKey === 'stream_together_10') {
+      } else if (pair.missionKey === 'stream_together_90') {
         qualifies = present.some((p) => p.streaming);
-      } else if (pair.missionKey === 'camera_or_stream_5') {
+      } else if (pair.missionKey === 'camera_or_stream_60') {
         qualifies = present.some((p) => p.streaming || p.selfVideo);
       }
 
@@ -477,7 +475,7 @@ export class BlindBuddyService {
     const pair = state.pairs.find(
       (p) =>
         !p.completed &&
-        p.missionKey === 'chat_reply_6' &&
+        p.missionKey === 'chat_reply_75' &&
         p.memberIds.includes(fromUserId) &&
         p.memberIds.includes(toUserId),
     );
@@ -511,45 +509,11 @@ export class BlindBuddyService {
     const pair = state.pairs.find(
       (p) =>
         !p.completed &&
-        p.missionKey === 'rep_or_react_6' &&
+        p.missionKey === 'mutual_rep_4' &&
         p.memberIds.includes(fromUserId) &&
         p.memberIds.includes(toUserId),
     );
     if (!pair) return false;
-
-    await this.advancePairProgress({
-      client: client ?? this.client,
-      guildId,
-      pairId: pair.id,
-      delta: 3,
-      weekKey,
-    });
-    return true;
-  }
-
-  async recordPartnerReaction(
-    guildId: string,
-    reactorUserId: string,
-    messageAuthorId: string,
-    client?: Client | null,
-  ): Promise<boolean> {
-    if (reactorUserId === messageAuthorId) return false;
-    const weekKey = this.getCurrentWeekKey();
-    const state = await this.getWeekState(guildId, weekKey);
-    const pair = state.pairs.find(
-      (p) =>
-        !p.completed &&
-        p.missionKey === 'rep_or_react_6' &&
-        p.memberIds.includes(reactorUserId) &&
-        p.memberIds.includes(messageAuthorId),
-    );
-    if (!pair) return false;
-
-    const nowMs = this.now();
-    const cdKey = `${guildId}:${pair.id}:${reactorUserId}`;
-    const lastAt = this.reactCooldowns.get(cdKey) ?? 0;
-    if (nowMs - lastAt < REACT_COOLDOWN_MS) return false;
-    this.reactCooldowns.set(cdKey, nowMs);
 
     await this.advancePairProgress({
       client: client ?? this.client,
@@ -634,6 +598,5 @@ export class BlindBuddyService {
       this.checkTimer = null;
     }
     this.replyCooldowns.clear();
-    this.reactCooldowns.clear();
   }
 }

@@ -104,7 +104,7 @@ export function buildBlindBuddyCard(params: {
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# Otomatik eşleştirme: Her ${weekdayLabel} ${hourLabel} (TR) • Görevler bot tarafından gerçek aktiviteyle (ses, ekran yayını, kamera, yanıt, rep/tepki) otomatik doğrulanır.`,
+        `-# Otomatik eşleştirme: Her ${weekdayLabel} ${hourLabel} (TR) • Görevler bot tarafından gerçek aktiviteyle (ses, ekran yayını, kamera, yanıt, rep) otomatik doğrulanır.`,
       ),
     );
 
