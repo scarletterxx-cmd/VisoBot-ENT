@@ -99,6 +99,9 @@ export const repCommand: SlashCommand = {
     void client.gazette
       .recordRep(interaction.guildId, interaction.user.id, target.id)
       .catch(() => {});
+    void client.blindBuddy
+      .recordPartnerRep(interaction.guildId, interaction.user.id, target.id, client)
+      .catch(() => {});
 
     const [recipientProfile, settings] = await Promise.all([
       client.engagement.getProfile(interaction.guildId, target.id),

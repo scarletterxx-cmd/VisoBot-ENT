@@ -326,7 +326,9 @@ export interface BlindBuddyPair {
   memberIds: string[];
   missionKey: string;
   missionText: string;
-  confirmedBy: string[];
+  progress: number;
+  target: number;
+  unit: string;
   completed: boolean;
   completedAt: number | null;
 }

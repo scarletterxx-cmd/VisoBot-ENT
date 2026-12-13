@@ -63,6 +63,10 @@ export class VoiceActivityService {
     userId: string,
     minutes: number,
   ) => Promise<void>;
+  private readonly onVoiceChannelTick?: (
+    guildId: string,
+    participants: Array<{ userId: string; streaming: boolean; selfVideo: boolean }>,
+  ) => Promise<void>;
   private readonly channels = new Map<string, VoiceChannelSessionState>();
   private readonly happyHourStartMessages = new Map<string, Promise<Message[]>>();
   private readonly deleteTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -78,6 +82,10 @@ export class VoiceActivityService {
       random?: () => number;
       timeZone?: string;
       onVoiceMinute?: (guildId: string, userId: string, minutes: number) => Promise<void>;
+      onVoiceChannelTick?: (
+        guildId: string,
+        participants: Array<{ userId: string; streaming: boolean; selfVideo: boolean }>,
+      ) => Promise<void>;
     },
   ) {
     this.engagement = engagement;
@@ -86,6 +94,9 @@ export class VoiceActivityService {
     this.timeZone = options?.timeZone ?? 'Europe/Istanbul';
     if (options?.onVoiceMinute) {
       this.onVoiceMinute = options.onVoiceMinute;
+    }
+    if (options?.onVoiceChannelTick) {
+      this.onVoiceChannelTick = options.onVoiceChannelTick;
     }
   }
 
@@ -450,6 +461,17 @@ export class VoiceActivityService {
                 });
               }
             }
+          }
+
+          if (this.onVoiceChannelTick && eligible.length >= 2) {
+            const participants = eligible.map((member) => ({
+              userId: member.id,
+              streaming: Boolean(member.voice.streaming),
+              selfVideo: Boolean(member.voice.selfVideo),
+            }));
+            await this.onVoiceChannelTick(guild.id, participants).catch((err: unknown) => {
+              logger.debug({ err, guildId: guild.id }, 'Failed voice channel tick hook');
+            });
           }
 
           if (settings.voiceHappyHourEnabled) {

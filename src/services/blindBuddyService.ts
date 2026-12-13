@@ -5,28 +5,62 @@ import type { BlindBuddyConfig, BlindBuddyPair, BlindBuddyWeekState } from '../d
 import { buildBlindBuddyCard } from '../utils/communitySocialUi.js';
 import { logger } from '../utils/logger.js';
 import { getZonedWeekContext } from '../utils/time.js';
-import { v2Payload } from '../utils/ui.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
 import { resolveDisplayNames } from '../utils/userNames.js';
 import type { EngagementService } from './engagementService.js';
 
+export type BlindBuddyMissionKey =
+  | 'voice_together_15'
+  | 'stream_together_10'
+  | 'camera_or_stream_5'
+  | 'chat_reply_6'
+  | 'rep_or_react_6';
+
 export interface BlindBuddyMission {
-  key: string;
+  key: BlindBuddyMissionKey;
   text: string;
+  target: number;
+  unit: string;
 }
 
 export const BLIND_BUDDY_MISSIONS: readonly BlindBuddyMission[] = [
-  { key: 'voice_15', text: '🎙️ Aynı ses odasında birlikte en az 15 dakika takılın!' },
-  { key: 'common_3', text: '🔍 Birbirinizde 3 ortak özellik bulup sohbete yazın!' },
-  { key: 'song_swap', text: '🎧 Birbirinize favori 1 şarkı önerin ve 10 üzerinden puanlayın!' },
-  { key: 'rep_exchange', text: '⭐ Birbirinize sohbetten yanıt veya +1 Rep verin!' },
-  { key: 'game_match', text: '🎮 Birlikte 1 el oyun atın veya etkinlik kanalında takım olun!' },
   {
-    key: 'icebreaker',
-    text: '💬 Birbirinize 3 ilginç soru sorun (favori film, oyun, gece atıştırmalığı)!',
+    key: 'voice_together_15',
+    text: '🎙️ Aynı ses odasında (kulaklık açık) birlikte 15 dakika vakit geçirin!',
+    target: 15,
+    unit: 'dk',
   },
-  { key: 'meme_swap', text: '😂 Sohbette birbirinize en komik meme/fotoğrafı atın!' },
-  { key: 'intro', text: '✨ Birbiriniz hakkında sohbete 1 cümlelik esprili tanıtım yazın!' },
+  {
+    key: 'stream_together_10',
+    text: '📺 Aynı ses odasında birbirinize ekran yayını (Go Live) açıp 10 dakika takılın!',
+    target: 10,
+    unit: 'dk',
+  },
+  {
+    key: 'camera_or_stream_5',
+    text: '🎥 Aynı ses odasında kamera veya ekran yayını açık şekilde 5 dakika sohbet edin!',
+    target: 5,
+    unit: 'dk',
+  },
+  {
+    key: 'chat_reply_6',
+    text: '💬 Sohbette birbirinizin mesajlarına toplam 6 kez yanıt (Reply) verin!',
+    target: 6,
+    unit: 'yanıt',
+  },
+  {
+    key: 'rep_or_react_6',
+    text: '⭐ Birbirinize +1 Rep (+3 puan) veya mesajlarınıza tepki (+1 puan) ile toplam 6 puan toplayın!',
+    target: 6,
+    unit: 'puan',
+  },
 ];
+
+export interface ActiveVoiceParticipant {
+  userId: string;
+  streaming: boolean;
+  selfVideo: boolean;
+}
 
 export function buildDefaultBlindBuddyConfig(
   guildId: string,
@@ -49,17 +83,33 @@ export type BlindBuddySignupOutcome =
   | { status: 'left'; waitingCount: number }
   | { status: 'already_paired'; pair: BlindBuddyPair };
 
-export type BlindBuddyConfirmOutcome =
-  | { ok: false; message: string }
-  | {
-      ok: true;
-      completed: boolean;
-      pair: BlindBuddyPair;
-      rewardPoints: number;
-      remainingConfirmations: number;
-    };
-
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const REPLY_COOLDOWN_MS = 10_000;
+const REACT_COOLDOWN_MS = 5_000;
+
+function normalizePair(
+  pair: Partial<BlindBuddyPair> & { id: string; memberIds: string[] },
+): BlindBuddyPair {
+  const fallbackMission = BLIND_BUDDY_MISSIONS[0]!;
+  const matchedMission = BLIND_BUDDY_MISSIONS.find((m) => m.key === pair.missionKey);
+  return {
+    id: pair.id,
+    memberIds: Array.isArray(pair.memberIds) ? pair.memberIds : [],
+    missionKey: pair.missionKey ?? fallbackMission.key,
+    missionText: pair.missionText ?? fallbackMission.text,
+    progress: typeof pair.progress === 'number' ? pair.progress : 0,
+    target:
+      typeof pair.target === 'number' && pair.target > 0
+        ? pair.target
+        : (matchedMission?.target ?? 1),
+    unit:
+      typeof pair.unit === 'string' && pair.unit.length > 0
+        ? pair.unit
+        : (matchedMission?.unit ?? 'adım'),
+    completed: Boolean(pair.completed),
+    completedAt: typeof pair.completedAt === 'number' ? pair.completedAt : null,
+  };
+}
 
 export class BlindBuddyService {
   private readonly repo: BotRepository;
@@ -67,6 +117,8 @@ export class BlindBuddyService {
   private readonly timeZone: string;
   private readonly now: () => number;
   private readonly random: () => number;
+  private readonly replyCooldowns = new Map<string, number>();
+  private readonly reactCooldowns = new Map<string, number>();
   private checkTimer: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
   private checkInFlight = false;
@@ -125,7 +177,12 @@ export class BlindBuddyService {
     weekKey = this.getCurrentWeekKey(),
   ): Promise<BlindBuddyWeekState> {
     const existing = await this.repo.getBlindBuddyWeek(guildId, weekKey);
-    if (existing) return existing;
+    if (existing) {
+      return {
+        ...existing,
+        pairs: existing.pairs.map((p) => normalizePair(p)),
+      };
+    }
     return {
       guildId,
       weekKey,
@@ -149,6 +206,21 @@ export class BlindBuddyService {
       arr[j] = tmp;
     }
     return arr;
+  }
+
+  private createPairRecord(memberIds: string[], index: number, nowMs: number): BlindBuddyPair {
+    const mission = this.pickMission();
+    return {
+      id: `pair_${nowMs.toString(36)}_${index}`,
+      memberIds,
+      missionKey: mission.key,
+      missionText: mission.text,
+      progress: 0,
+      target: mission.target,
+      unit: mission.unit,
+      completed: false,
+      completedAt: null,
+    };
   }
 
   async toggleSignup(
@@ -179,21 +251,13 @@ export class BlindBuddyService {
     if (config.lastPairedWeek === weekKey && nextSignups.length >= 2) {
       const memberIds = nextSignups.slice(0, 2);
       const remaining = nextSignups.slice(2);
-      const mission = this.pickMission();
-      const newPair: BlindBuddyPair = {
-        id: `pair_${this.now().toString(36)}_${state.pairs.length + 1}`,
-        memberIds,
-        missionKey: mission.key,
-        missionText: mission.text,
-        confirmedBy: [],
-        completed: false,
-        completedAt: null,
-      };
+      const nowMs = this.now();
+      const newPair = this.createPairRecord(memberIds, state.pairs.length + 1, nowMs);
       await this.repo.upsertBlindBuddyWeek({
         ...state,
         signupUserIds: remaining,
         pairs: [...state.pairs, newPair],
-        updatedAt: this.now(),
+        updatedAt: nowMs,
       });
       return { status: 'joined', waitingCount: remaining.length, autoPaired: newPair };
     }
@@ -228,21 +292,13 @@ export class BlindBuddyService {
     let idx = 0;
     while (idx < shuffled.length) {
       const remaining = shuffled.length - idx;
-      // If 3 left, make a trio so nobody is left alone
       const groupSize = remaining === 3 ? 3 : 2;
       const memberIds = shuffled.slice(idx, idx + groupSize);
       idx += groupSize;
 
-      const mission = this.pickMission();
-      createdPairs.push({
-        id: `pair_${nowMs.toString(36)}_${state.pairs.length + createdPairs.length + 1}`,
-        memberIds,
-        missionKey: mission.key,
-        missionText: mission.text,
-        confirmedBy: [],
-        completed: false,
-        completedAt: null,
-      });
+      createdPairs.push(
+        this.createPairRecord(memberIds, state.pairs.length + createdPairs.length + 1, nowMs),
+      );
     }
 
     const nextState: BlindBuddyWeekState = {
@@ -257,54 +313,40 @@ export class BlindBuddyService {
     return { ok: true, createdPairs, state: nextState };
   }
 
-  async confirmMission(
-    guildId: string,
-    userId: string,
-    weekKey = this.getCurrentWeekKey(),
-  ): Promise<BlindBuddyConfirmOutcome> {
+  private async advancePairProgress(params: {
+    client?: Client | null;
+    guildId: string;
+    pairId: string;
+    delta: number;
+    weekKey?: string;
+  }): Promise<{ completedNow: boolean; pair: BlindBuddyPair | null; rewardPoints: number }> {
+    const weekKey = params.weekKey ?? this.getCurrentWeekKey();
     const [config, state] = await Promise.all([
-      this.getConfig(guildId),
-      this.getWeekState(guildId, weekKey),
+      this.getConfig(params.guildId),
+      this.getWeekState(params.guildId, weekKey),
     ]);
 
-    const pairIdx = state.pairs.findIndex((p) => p.memberIds.includes(userId));
-    if (pairIdx === -1) {
-      return {
-        ok: false,
-        message:
-          'Bu hafta aktif bir eşleşmen bulunmuyor. Önce **🎲 Beni Eşleştir** ile havuza katıl!',
-      };
+    const idx = state.pairs.findIndex((p) => p.id === params.pairId);
+    if (idx === -1) return { completedNow: false, pair: null, rewardPoints: 0 };
+
+    const pair = state.pairs[idx]!;
+    if (pair.completed || params.delta <= 0) {
+      return { completedNow: false, pair, rewardPoints: 0 };
     }
 
-    const pair = state.pairs[pairIdx]!;
-    if (pair.completed) {
-      return {
-        ok: false,
-        message: 'Bu haftaki eşleşme göreviniz zaten tamamlandı ve ödülleriniz dağıtıldı!',
-      };
-    }
-
-    if (pair.confirmedBy.includes(userId)) {
-      const waiting = pair.memberIds.length - pair.confirmedBy.length;
-      return {
-        ok: false,
-        message: `Onayın zaten alındı! Görevin tamamlanması için eşinden onay bekleniyor (${waiting} kişi kaldı).`,
-      };
-    }
-
-    const nextConfirmed = [...pair.confirmedBy, userId];
-    const isCompleted = nextConfirmed.length >= pair.memberIds.length;
+    const nextProgress = Math.min(pair.target, pair.progress + params.delta);
+    const completedNow = nextProgress >= pair.target;
     const nowMs = this.now();
 
     const updatedPair: BlindBuddyPair = {
       ...pair,
-      confirmedBy: nextConfirmed,
-      completed: isCompleted,
-      completedAt: isCompleted ? nowMs : null,
+      progress: nextProgress,
+      completed: completedNow,
+      completedAt: completedNow ? nowMs : null,
     };
 
     const nextPairs = [...state.pairs];
-    nextPairs[pairIdx] = updatedPair;
+    nextPairs[idx] = updatedPair;
 
     await this.repo.upsertBlindBuddyWeek({
       ...state,
@@ -313,19 +355,210 @@ export class BlindBuddyService {
     });
 
     const rewardPoints = Math.max(0, config.rewardPoints);
-    if (isCompleted && rewardPoints > 0) {
+    if (completedNow && rewardPoints > 0) {
       for (const memberId of updatedPair.memberIds) {
-        await this.engagement.awardBonusPoints(guildId, memberId, rewardPoints, 'blind_buddy');
+        await this.engagement.awardBonusPoints(
+          params.guildId,
+          memberId,
+          rewardPoints,
+          'blind_buddy',
+        );
+      }
+      await this.announceMissionCompletion(
+        params.client ?? this.client,
+        params.guildId,
+        config,
+        updatedPair,
+        rewardPoints,
+      );
+    }
+
+    return { completedNow, pair: updatedPair, rewardPoints };
+  }
+
+  private async announceMissionCompletion(
+    client: Client | null,
+    guildId: string,
+    config: BlindBuddyConfig,
+    pair: BlindBuddyPair,
+    rewardPoints: number,
+  ): Promise<void> {
+    if (!client) return;
+    const guildSettings = await this.engagement.getGuildSettings(guildId);
+    const channelId = config.channelId ?? guildSettings.mainChatChannelId;
+    if (!channelId) return;
+
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    if (!channel || !channel.isTextBased() || !('send' in channel)) return;
+
+    const guild = client.guilds?.cache?.get(guildId) ?? null;
+    const displayNames = await resolveDisplayNames(client, guild, pair.memberIds);
+    const namesText = pair.memberIds
+      .map((id) => `**${displayNames[id] ?? `Üye (${id.slice(-4)})`}**`)
+      .join(' & ');
+
+    const card = buildInfoCard({
+      title: '🎉 Haftalık Eşleşme Görevi Otomatik Doğrulandı!',
+      description: [
+        `${namesText} haftalık ortak görevlerini başarıyla tamamladı!`,
+        `> 🎯 **Görev:** ${pair.missionText}`,
+        `> 💎 **Ödül:** Kişi başı **+${rewardPoints} ${ECONOMY_CONFIG.currencyName}** otomatik tanımlandı!`,
+      ].join('\n'),
+      color: UI_COLORS.emerald,
+      footer: 'Bot tarafından gerçek aktivite ile doğrulandı • /eslesme',
+    });
+
+    await channel.send(v2Payload(card)).catch((err: unknown) => {
+      logger.debug({ err, guildId, channelId }, 'Could not announce Blind Buddy completion');
+    });
+  }
+
+  /**
+   * Called every 1 minute by VoiceActivityService for each voice channel with eligible (non-AFK, non-deafened) members.
+   * Automatically verifies voice-together, screen-share (Go Live), and camera/stream missions.
+   */
+  async handleVoiceChannelTick(
+    guildId: string,
+    activeParticipants: ActiveVoiceParticipant[],
+    minutes = 1,
+    client?: Client | null,
+  ): Promise<number> {
+    if (activeParticipants.length < 2 || minutes <= 0) return 0;
+
+    const weekKey = this.getCurrentWeekKey();
+    const state = await this.getWeekState(guildId, weekKey);
+    if (state.pairs.length === 0) return 0;
+
+    const participantById = new Map(activeParticipants.map((p) => [p.userId, p]));
+    let progressedCount = 0;
+
+    for (const pair of state.pairs) {
+      if (pair.completed) continue;
+      const present = pair.memberIds
+        .map((id) => participantById.get(id))
+        .filter((p): p is ActiveVoiceParticipant => p !== undefined);
+
+      // Need at least 2 members from the group in the same voice channel
+      if (present.length < 2) continue;
+
+      let qualifies = false;
+      if (pair.missionKey === 'voice_together_15') {
+        qualifies = true;
+      } else if (pair.missionKey === 'stream_together_10') {
+        qualifies = present.some((p) => p.streaming);
+      } else if (pair.missionKey === 'camera_or_stream_5') {
+        qualifies = present.some((p) => p.streaming || p.selfVideo);
+      }
+
+      if (qualifies) {
+        await this.advancePairProgress({
+          client: client ?? this.client,
+          guildId,
+          pairId: pair.id,
+          delta: minutes,
+          weekKey,
+        });
+        progressedCount += 1;
       }
     }
 
-    return {
-      ok: true,
-      completed: isCompleted,
-      pair: updatedPair,
-      rewardPoints,
-      remainingConfirmations: Math.max(0, updatedPair.memberIds.length - nextConfirmed.length),
-    };
+    return progressedCount;
+  }
+
+  async recordPartnerReply(
+    guildId: string,
+    fromUserId: string,
+    toUserId: string,
+    client?: Client | null,
+  ): Promise<boolean> {
+    if (fromUserId === toUserId) return false;
+    const weekKey = this.getCurrentWeekKey();
+    const state = await this.getWeekState(guildId, weekKey);
+    const pair = state.pairs.find(
+      (p) =>
+        !p.completed &&
+        p.missionKey === 'chat_reply_6' &&
+        p.memberIds.includes(fromUserId) &&
+        p.memberIds.includes(toUserId),
+    );
+    if (!pair) return false;
+
+    const nowMs = this.now();
+    const cdKey = `${guildId}:${pair.id}`;
+    const lastAt = this.replyCooldowns.get(cdKey) ?? 0;
+    if (nowMs - lastAt < REPLY_COOLDOWN_MS) return false;
+    this.replyCooldowns.set(cdKey, nowMs);
+
+    await this.advancePairProgress({
+      client: client ?? this.client,
+      guildId,
+      pairId: pair.id,
+      delta: 1,
+      weekKey,
+    });
+    return true;
+  }
+
+  async recordPartnerRep(
+    guildId: string,
+    fromUserId: string,
+    toUserId: string,
+    client?: Client | null,
+  ): Promise<boolean> {
+    if (fromUserId === toUserId) return false;
+    const weekKey = this.getCurrentWeekKey();
+    const state = await this.getWeekState(guildId, weekKey);
+    const pair = state.pairs.find(
+      (p) =>
+        !p.completed &&
+        p.missionKey === 'rep_or_react_6' &&
+        p.memberIds.includes(fromUserId) &&
+        p.memberIds.includes(toUserId),
+    );
+    if (!pair) return false;
+
+    await this.advancePairProgress({
+      client: client ?? this.client,
+      guildId,
+      pairId: pair.id,
+      delta: 3,
+      weekKey,
+    });
+    return true;
+  }
+
+  async recordPartnerReaction(
+    guildId: string,
+    reactorUserId: string,
+    messageAuthorId: string,
+    client?: Client | null,
+  ): Promise<boolean> {
+    if (reactorUserId === messageAuthorId) return false;
+    const weekKey = this.getCurrentWeekKey();
+    const state = await this.getWeekState(guildId, weekKey);
+    const pair = state.pairs.find(
+      (p) =>
+        !p.completed &&
+        p.missionKey === 'rep_or_react_6' &&
+        p.memberIds.includes(reactorUserId) &&
+        p.memberIds.includes(messageAuthorId),
+    );
+    if (!pair) return false;
+
+    const nowMs = this.now();
+    const cdKey = `${guildId}:${pair.id}:${reactorUserId}`;
+    const lastAt = this.reactCooldowns.get(cdKey) ?? 0;
+    if (nowMs - lastAt < REACT_COOLDOWN_MS) return false;
+    this.reactCooldowns.set(cdKey, nowMs);
+
+    await this.advancePairProgress({
+      client: client ?? this.client,
+      guildId,
+      pairId: pair.id,
+      delta: 1,
+      weekKey,
+    });
+    return true;
   }
 
   async postBuddyBoard(
@@ -400,5 +633,7 @@ export class BlindBuddyService {
       clearInterval(this.checkTimer);
       this.checkTimer = null;
     }
+    this.replyCooldowns.clear();
+    this.reactCooldowns.clear();
   }
 }

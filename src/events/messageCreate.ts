@@ -47,6 +47,14 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
         contentLength: message.content.trim().length,
         replyToUserId,
       });
+      if (replyToUserId) {
+        await client.blindBuddy.recordPartnerReply(
+          message.guildId,
+          message.author.id,
+          replyToUserId,
+          client,
+        );
+      }
     })().catch((err: unknown) => {
       logger.debug({ err, guildId: message.guildId }, 'Failed recording gazette message metrics');
     });
@@ -216,6 +224,9 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     void client.weekly.recordRep(message.guildId, targetMessage.author.id).catch(() => {});
     void client.gazette
       .recordRep(message.guildId, message.author.id, targetMessage.author.id)
+      .catch(() => {});
+    void client.blindBuddy
+      .recordPartnerRep(message.guildId, message.author.id, targetMessage.author.id, client)
       .catch(() => {});
 
     const recipientProfile = await client.engagement.getProfile(

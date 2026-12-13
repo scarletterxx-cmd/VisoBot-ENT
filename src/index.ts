@@ -104,6 +104,9 @@ async function bootstrap(): Promise<void> {
         gazette.recordVoiceMinute(guildId, userId, minutes),
       ]);
     },
+    onVoiceChannelTick: async (guildId, participants) => {
+      await blindBuddy.handleVoiceChannelTick(guildId, participants, 1);
+    },
   });
 
   const client = new VisoClient(

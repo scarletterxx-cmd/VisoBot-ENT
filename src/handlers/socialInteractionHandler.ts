@@ -9,7 +9,7 @@ import {
   buildVibeCheckCard,
   buildVibeCheckConfigCard,
 } from '../utils/communitySocialUi.js';
-import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
+import { buildInfoCard, buildProgressBar, UI_COLORS, v2Payload } from '../utils/ui.js';
 import { resolveDisplayNames } from '../utils/userNames.js';
 
 const VALID_MOODS = new Set<string>(VIBE_MOODS.map((m) => m.key));
@@ -135,6 +135,7 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
       const partnerText = partnerIds
         .map((id) => `**${displayNames[id] ?? `Üye (${id.slice(-4)})`}**`)
         .join(' & ');
+      const bar = buildProgressBar(myPair.progress, Math.max(1, myPair.target), 8);
 
       await interaction.reply(
         v2Payload(
@@ -143,10 +144,10 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
             description: [
               `> 👥 **Eşin:** ${partnerText}`,
               `> 🎯 **Ortak Görev:** ${myPair.missionText}`,
-              `> 📊 **Durum:** ${
+              `> 📊 **İlerleme:** ${
                 myPair.completed
-                  ? `✅ Tamamlandı (+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName} kazanıldı!)`
-                  : `⏳ Onay: \`${myPair.confirmedBy.length}/${myPair.memberIds.length}\``
+                  ? `✅ Tamamlandı (+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName} otomatik verildi!)`
+                  : `${bar} \`${myPair.progress}/${myPair.target} ${myPair.unit}\` *(bot otomatik takip ediyor)*`
               }`,
             ].join('\n'),
             color: myPair.completed ? UI_COLORS.emerald : UI_COLORS.cyan,
@@ -187,7 +188,7 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
           .map((id) => `**${displayNames[id] ?? `Üye (${id.slice(-4)})`}**`)
           .join(' & ');
         feedbackTitle = '🎉 Anında Eşleştin!';
-        feedbackDesc = `Yeni eşin: ${partnerNames}\n🎯 **Ortak Görev:** ${outcome.autoPaired.missionText}\nBitirince ikiniz de **✅ Görevi Tamamladık** butonuna basın!`;
+        feedbackDesc = `Yeni eşin: ${partnerNames}\n🎯 **Ortak Görev:** ${outcome.autoPaired.missionText}\nBot ilerlemenizi otomatik takip edip görev dolunca **+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName}** ödülünü verecek!`;
       } else {
         feedbackTitle = '✅ Havuza Katıldın!';
         feedbackDesc = `Eşleşme havuzuna eklendin (şu an \`${outcome.waitingCount}\` kişi bekliyor).`;
@@ -206,27 +207,7 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
       return true;
     }
 
-    if (action === 'confirm') {
-      const res = await client.blindBuddy.confirmMission(
-        interaction.guildId,
-        interaction.user.id,
-        weekKey,
-      );
-
-      if (!res.ok) {
-        await interaction.reply(
-          v2Payload(
-            buildInfoCard({
-              title: '⚠️ Onaylanamadı',
-              description: res.message,
-              color: UI_COLORS.amber,
-            }),
-            true,
-          ),
-        );
-        return true;
-      }
-
+    if (action === 'refresh') {
       const state = await client.blindBuddy.getWeekState(interaction.guildId, weekKey);
       const allIds = [...state.signupUserIds, ...state.pairs.flatMap((p) => p.memberIds)];
       const displayNames = await resolveDisplayNames(client, interaction.guild, allIds);
@@ -235,19 +216,6 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
         components: [buildBlindBuddyCard({ config, state, displayNames })],
         allowedMentions: { parse: [], users: [], roles: [] },
       });
-
-      await interaction.followUp(
-        v2Payload(
-          buildInfoCard({
-            title: res.completed ? '🎉 Görev Tamamlandı!' : '✅ Onayın Alındı!',
-            description: res.completed
-              ? `Harikasınız! Ortak görev tamamlandı ve gruptaki herkese **+${res.rewardPoints} ${ECONOMY_CONFIG.currencyName}** dağıtıldı!`
-              : `Onayın kaydedildi! Ödülün açılması için eşinin de **✅ Görevi Tamamladık** butonuna basması gerekiyor (${res.remainingConfirmations} kişi kaldı).`,
-            color: res.completed ? UI_COLORS.emerald : UI_COLORS.cyan,
-          }),
-          true,
-        ),
-      );
       return true;
     }
   }

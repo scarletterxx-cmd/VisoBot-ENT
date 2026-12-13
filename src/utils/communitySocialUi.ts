@@ -57,9 +57,10 @@ export function buildBlindBuddyCard(params: {
   if (state.pairs.length > 0) {
     const pairLines = state.pairs.slice(0, 10).map((pair, idx) => {
       const names = pair.memberIds.map(formatName).join(' & ');
+      const bar = buildProgressBar(pair.progress, Math.max(1, pair.target), 6);
       const badge = pair.completed
         ? '✅ Tamamlandı'
-        : `⏳ Onay \`${pair.confirmedBy.length}/${pair.memberIds.length}\``;
+        : `${bar} \`${pair.progress}/${pair.target} ${pair.unit}\``;
       return `\`#${idx + 1}\` ${names} — ${badge}\n> -# ${pair.missionText}`;
     });
 
@@ -95,15 +96,15 @@ export function buildBlindBuddyCard(params: {
           .setEmoji('🔍')
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
-          .setCustomId(`buddy:confirm:${state.weekKey}`)
-          .setLabel('Görevi Tamamladık')
-          .setEmoji('✅')
-          .setStyle(ButtonStyle.Success),
+          .setCustomId(`buddy:refresh:${state.weekKey}`)
+          .setLabel('İlerlemeyi Yenile')
+          .setEmoji('🔄')
+          .setStyle(ButtonStyle.Secondary),
       ),
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# Otomatik eşleştirme: Her ${weekdayLabel} ${hourLabel} (TR) • Görevi bitirince her iki üye de "Görevi Tamamladık" butonuna basar.`,
+        `-# Otomatik eşleştirme: Her ${weekdayLabel} ${hourLabel} (TR) • Görevler bot tarafından gerçek aktiviteyle (ses, ekran yayını, kamera, yanıt, rep/tepki) otomatik doğrulanır.`,
       ),
     );
 

@@ -8,6 +8,12 @@ export const messageReactionAddEvent: BotEvent<Events.MessageReactionAdd> = {
     const client = reaction.client as VisoClient;
     if (!user.bot && reaction.message.guildId) {
       void client.gazette.recordReaction(reaction.message.guildId, user.id).catch(() => {});
+      const authorId = reaction.message.author?.id;
+      if (authorId && !reaction.message.author?.bot && authorId !== user.id) {
+        void client.blindBuddy
+          .recordPartnerReaction(reaction.message.guildId, user.id, authorId, client)
+          .catch(() => {});
+      }
     }
     await client.starboard.handleReactionChange(reaction, user);
   },
