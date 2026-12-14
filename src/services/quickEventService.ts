@@ -1,10 +1,13 @@
 import { randomInt } from 'node:crypto';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import {
+  buildWordHint,
   generateMathChallenge,
+  normalizeTurkishLoose,
   normalizeTurkishText,
   SCRAMBLE_WORDS,
   scrambleWord,
+  shuffleTriviaOptions,
   TRIVIA_QUESTIONS,
 } from '../config/eventBank.js';
 import type { EngagementService } from './engagementService.js';
@@ -21,7 +24,9 @@ export interface ActiveScrambleRound {
   category: string;
   rewardPoints: number;
   attempts: number;
+  startedAtMs: number;
   endsAtMs: number;
+  hintTimer: ReturnType<typeof setTimeout> | null;
   timeoutTimer: ReturnType<typeof setTimeout>;
 }
 
@@ -34,6 +39,7 @@ export interface ActiveMathRound {
   answer: number;
   rewardPoints: number;
   attempts: number;
+  startedAtMs: number;
   endsAtMs: number;
   timeoutTimer: ReturnType<typeof setTimeout>;
 }
@@ -50,6 +56,7 @@ export interface ActiveTriviaRound {
   rewardPoints: number;
   attempts: number;
   triedUserIds: Set<string>;
+  startedAtMs: number;
   endsAtMs: number;
   timeoutTimer: ReturnType<typeof setTimeout>;
 }
@@ -67,6 +74,7 @@ export type QuickChatAnswerOutcome =
       eventType: 'kelime' | 'matematik';
       answerDisplay: string;
       attempts: number;
+      elapsedMs: number;
       rewardPoints: number;
       totalVisoPoints: number;
     };
@@ -80,17 +88,21 @@ export type TriviaClickOutcome =
       round: ActiveTriviaRound;
       answerDisplay: string;
       attempts: number;
+      elapsedMs: number;
       rewardPoints: number;
       totalVisoPoints: number;
     };
 
 const INTEGER_RE = /^-?\d+$/;
+const RECENT_HISTORY_LIMIT = 40;
 
 export class QuickEventService {
   private readonly engagement: EngagementService;
   private readonly now: () => number;
   private readonly randomPick: (min: number, maxInclusive: number) => number;
   private readonly activeRounds = new Map<string, ActiveQuickRound>();
+  private readonly recentTriviaByGuild = new Map<string, number[]>();
+  private readonly recentScrambleByGuild = new Map<string, number[]>();
   private roundSeq = 0;
 
   constructor(
@@ -110,12 +122,49 @@ export class QuickEventService {
     return this.activeRounds.get(guildId) ?? null;
   }
 
+  private clearRoundTimers(round: ActiveQuickRound): void {
+    clearTimeout(round.timeoutTimer);
+    if (round.type === 'kelime' && round.hintTimer) {
+      clearTimeout(round.hintTimer);
+      round.hintTimer = null;
+    }
+  }
+
+  cancelRound(guildId: string): ActiveQuickRound | null {
+    const existing = this.activeRounds.get(guildId);
+    if (!existing) return null;
+    this.clearRoundTimers(existing);
+    this.activeRounds.delete(guildId);
+    return existing;
+  }
+
+  private pickNonRepeatingIndex(
+    historyMap: Map<string, number[]>,
+    guildId: string,
+    totalCount: number,
+  ): number {
+    if (totalCount <= 1) return 0;
+    const recent = historyMap.get(guildId) ?? [];
+    const maxHistory = Math.min(RECENT_HISTORY_LIMIT, totalCount - 1);
+
+    let chosen = this.randomPick(0, totalCount - 1);
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      if (!recent.includes(chosen)) break;
+      chosen = this.randomPick(0, totalCount - 1);
+    }
+
+    const nextHistory = [...recent, chosen].slice(-maxHistory);
+    historyMap.set(guildId, nextHistory);
+    return chosen;
+  }
+
   startRound(params: {
     guildId: string;
     channelId: string;
     type: QuickEventType;
     rewardPoints?: number;
     durationMs?: number;
+    onHint?: (round: ActiveScrambleRound, hintText: string) => void;
     onTimeout: (round: ActiveQuickRound) => void;
   }): StartQuickEventResult {
     const existing = this.activeRounds.get(params.guildId);
@@ -129,13 +178,15 @@ export class QuickEventService {
 
     const rewardPoints = params.rewardPoints ?? ECONOMY_CONFIG.quickEvents.defaultRewardPoints;
     const durationMs = params.durationMs ?? ECONOMY_CONFIG.quickEvents.roundDurationMs;
-    const endsAtMs = this.now() + durationMs;
+    const startedAtMs = this.now();
+    const endsAtMs = startedAtMs + durationMs;
     const id = String(++this.roundSeq);
 
     const createTimer = (roundRef: () => ActiveQuickRound) => {
       const timer = setTimeout(() => {
         const current = this.activeRounds.get(params.guildId);
         if (current !== roundRef()) return;
+        this.clearRoundTimers(current);
         this.activeRounds.delete(params.guildId);
         params.onTimeout(current);
       }, durationMs);
@@ -146,9 +197,14 @@ export class QuickEventService {
     let round: ActiveQuickRound;
 
     if (params.type === 'kelime') {
-      const entry = SCRAMBLE_WORDS[this.randomPick(0, SCRAMBLE_WORDS.length - 1)]!;
+      const idx = this.pickNonRepeatingIndex(
+        this.recentScrambleByGuild,
+        params.guildId,
+        SCRAMBLE_WORDS.length,
+      );
+      const entry = SCRAMBLE_WORDS[idx]!;
       const scrambled = scrambleWord(entry.word, (maxExcl) => this.randomPick(0, maxExcl - 1));
-      round = {
+      const scrambleRound: ActiveScrambleRound = {
         type: 'kelime',
         id,
         guildId: params.guildId,
@@ -158,10 +214,25 @@ export class QuickEventService {
         category: entry.category,
         rewardPoints,
         attempts: 0,
+        startedAtMs,
         endsAtMs,
+        hintTimer: null,
         timeoutTimer: null as unknown as ReturnType<typeof setTimeout>,
       };
-      round.timeoutTimer = createTimer(() => round);
+      if (params.onHint && durationMs >= 20_000) {
+        const onHint = params.onHint;
+        const hintDelay = Math.floor(durationMs / 2);
+        const hintTimer = setTimeout(() => {
+          const current = this.activeRounds.get(params.guildId);
+          if (current !== scrambleRound) return;
+          scrambleRound.hintTimer = null;
+          onHint(scrambleRound, buildWordHint(scrambleRound.word));
+        }, hintDelay);
+        hintTimer.unref();
+        scrambleRound.hintTimer = hintTimer;
+      }
+      scrambleRound.timeoutTimer = createTimer(() => scrambleRound);
+      round = scrambleRound;
     } else if (params.type === 'matematik') {
       const challenge = generateMathChallenge(this.randomPick);
       round = {
@@ -173,12 +244,19 @@ export class QuickEventService {
         answer: challenge.answer,
         rewardPoints,
         attempts: 0,
+        startedAtMs,
         endsAtMs,
         timeoutTimer: null as unknown as ReturnType<typeof setTimeout>,
       };
       round.timeoutTimer = createTimer(() => round);
     } else {
-      const q = TRIVIA_QUESTIONS[this.randomPick(0, TRIVIA_QUESTIONS.length - 1)]!;
+      const idx = this.pickNonRepeatingIndex(
+        this.recentTriviaByGuild,
+        params.guildId,
+        TRIVIA_QUESTIONS.length,
+      );
+      const q = TRIVIA_QUESTIONS[idx]!;
+      const shuffled = shuffleTriviaOptions(q, (maxExcl) => this.randomPick(0, maxExcl - 1));
       round = {
         type: 'bilgi',
         id,
@@ -186,11 +264,12 @@ export class QuickEventService {
         channelId: params.channelId,
         question: q.question,
         category: q.category,
-        options: q.options,
-        correctIndex: q.correctIndex,
+        options: shuffled.options,
+        correctIndex: shuffled.correctIndex,
         rewardPoints,
         attempts: 0,
         triedUserIds: new Set<string>(),
+        startedAtMs,
         endsAtMs,
         timeoutTimer: null as unknown as ReturnType<typeof setTimeout>,
       };
@@ -225,12 +304,15 @@ export class QuickEventService {
         return { type: 'none' };
       }
       round.attempts += 1;
-      if (normalizeTurkishText(trimmed) !== normalizeTurkishText(round.word)) {
+      const exactMatch = normalizeTurkishText(trimmed) === normalizeTurkishText(round.word);
+      const looseMatch = normalizeTurkishLoose(trimmed) === normalizeTurkishLoose(round.word);
+      if (!exactMatch && !looseMatch) {
         return { type: 'none' };
       }
 
-      clearTimeout(round.timeoutTimer);
+      this.clearRoundTimers(round);
       this.activeRounds.delete(params.guildId);
+      const elapsedMs = Math.max(0, this.now() - round.startedAtMs);
       const totalVisoPoints = await this.engagement.awardBonusPoints(
         params.guildId,
         params.userId,
@@ -242,6 +324,7 @@ export class QuickEventService {
         eventType: 'kelime',
         answerDisplay: round.word,
         attempts: round.attempts,
+        elapsedMs,
         rewardPoints: round.rewardPoints,
         totalVisoPoints,
       };
@@ -257,8 +340,9 @@ export class QuickEventService {
       return { type: 'none' };
     }
 
-    clearTimeout(round.timeoutTimer);
+    this.clearRoundTimers(round);
     this.activeRounds.delete(params.guildId);
+    const elapsedMs = Math.max(0, this.now() - round.startedAtMs);
     const totalVisoPoints = await this.engagement.awardBonusPoints(
       params.guildId,
       params.userId,
@@ -270,6 +354,7 @@ export class QuickEventService {
       eventType: 'matematik',
       answerDisplay: String(round.answer),
       attempts: round.attempts,
+      elapsedMs,
       rewardPoints: round.rewardPoints,
       totalVisoPoints,
     };
@@ -304,8 +389,9 @@ export class QuickEventService {
       return { type: 'wrong' };
     }
 
-    clearTimeout(round.timeoutTimer);
+    this.clearRoundTimers(round);
     this.activeRounds.delete(params.guildId);
+    const elapsedMs = Math.max(0, this.now() - round.startedAtMs);
     const totalVisoPoints = await this.engagement.awardBonusPoints(
       params.guildId,
       params.userId,
@@ -317,6 +403,7 @@ export class QuickEventService {
       round,
       answerDisplay: round.options[round.correctIndex],
       attempts: round.attempts,
+      elapsedMs,
       rewardPoints: round.rewardPoints,
       totalVisoPoints,
     };
@@ -324,8 +411,10 @@ export class QuickEventService {
 
   dispose(): void {
     for (const round of this.activeRounds.values()) {
-      clearTimeout(round.timeoutTimer);
+      this.clearRoundTimers(round);
     }
     this.activeRounds.clear();
+    this.recentTriviaByGuild.clear();
+    this.recentScrambleByGuild.clear();
   }
 }

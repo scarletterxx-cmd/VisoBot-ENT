@@ -112,6 +112,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       winnerId: interaction.user.id,
       answerDisplay: outcome.answerDisplay,
       attempts: outcome.attempts,
+      elapsedMs: outcome.elapsedMs,
       rewardPoints: outcome.rewardPoints,
       totalVisoPoints: outcome.totalVisoPoints,
     });

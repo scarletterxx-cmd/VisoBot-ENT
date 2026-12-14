@@ -133,6 +133,7 @@ describe('NumberGuessService', () => {
       type: 'won',
       secret: 42,
       attempts: 3,
+      elapsedMs: 3000,
       rewardPoints: 10,
       totalVisoPoints: 10,
     });

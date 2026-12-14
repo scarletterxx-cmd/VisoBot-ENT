@@ -66,9 +66,14 @@ export function buildNumberGuessWinCard(params: {
   winnerId: string;
   secret: number;
   attempts: number;
+  elapsedMs?: number;
   rewardPoints: number;
   totalVisoPoints: number;
 }): ContainerBuilder {
+  const speedLine =
+    params.elapsedMs !== undefined
+      ? `> ⚡ **Süre:** \`${(params.elapsedMs / 1000).toFixed(1)} saniye\``
+      : null;
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.emerald)
     .addTextDisplayComponents(
@@ -86,6 +91,7 @@ export function buildNumberGuessWinCard(params: {
           `> 💎 **Kazanılan Ödül:** \`+${params.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 💰 **Yeni Bakiye:** \`${params.totalVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 📊 **Toplam Deneme:** \`${params.attempts} tahmin\``,
+          ...(speedLine ? [speedLine] : []),
         ].join('\n'),
       ),
     );
@@ -213,15 +219,40 @@ export function buildQuickEventStartCard(
   return container;
 }
 
+export function buildWordHintCard(params: {
+  scrambled: string;
+  category: string;
+  hintText: string;
+  endsAtMs: number;
+}): ContainerBuilder {
+  const endsUnix = Math.floor(params.endsAtMs / 1000);
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.cyan)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `### 💡 Kelime Karıştırma İpucu!`,
+          `> 🔤 **Karışık:** \`${params.scrambled}\`  •  🏷️ **Kategori:** \`${params.category}\``,
+          `> 🧩 **İpucu:** \`${params.hintText}\`  •  ⏳ <t:${endsUnix}:R>`,
+        ].join('\n'),
+      ),
+    );
+}
+
 export function buildQuickEventWinCard(params: {
   eventType: QuickEventType;
   winnerId: string;
   answerDisplay: string;
   attempts: number;
+  elapsedMs?: number;
   rewardPoints: number;
   totalVisoPoints: number;
 }): ContainerBuilder {
   const meta = QUICK_EVENT_META[params.eventType];
+  const speedLine =
+    params.elapsedMs !== undefined
+      ? `> ⚡ **Cevap Süresi:** \`${(params.elapsedMs / 1000).toFixed(1)} saniye\``
+      : null;
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.emerald)
     .addTextDisplayComponents(
@@ -237,6 +268,7 @@ export function buildQuickEventWinCard(params: {
           `> 💎 **Kazanılan Ödül:** \`+${params.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 💰 **Yeni Bakiye:** \`${params.totalVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 📊 **Toplam Deneme:** \`${params.attempts}\``,
+          ...(speedLine ? [speedLine] : []),
         ].join('\n'),
       ),
     );
@@ -307,7 +339,7 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
     .addSeparatorComponents(sep(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Etkinlikler: `/etkinlik sayı-tahmini`, `/etkinlik kelime`, `/etkinlik matematik`, `/etkinlik bilgi`, `/etkinlik rastgele`.',
+        '-# Etkinlikler: `/etkinlik sayı-tahmini`, `/etkinlik kelime`, `/etkinlik matematik`, `/etkinlik bilgi`, `/etkinlik rastgele`, `/etkinlik durdur` (manuel başlatmalarda rol etiketi atılmaz).',
       ),
     );
 }

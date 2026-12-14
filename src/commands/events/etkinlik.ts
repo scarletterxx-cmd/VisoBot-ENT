@@ -129,6 +129,9 @@ export const etkinlikCommand: SlashCommand = {
             .setMaxValue(500)
             .setRequired(false),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('durdur').setDescription('Şu anda devam eden etkinliği iptal edip durdurur'),
     ),
   cooldown: 5,
   async execute(interaction) {
@@ -149,6 +152,38 @@ export const etkinlikCommand: SlashCommand = {
     const targetChannelId = chosenChannel?.id ?? settings.eventChannelId ?? interaction.channelId;
     const rewardPoints = interaction.options.getInteger('ödül') ?? undefined;
 
+    if (subcommand === 'durdur') {
+      const stoppedGuess = client.numberGuess.cancelRound(interaction.guildId);
+      const stoppedQuick = client.quickEvents.cancelRound(interaction.guildId);
+
+      if (!stoppedGuess && !stoppedQuick) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: 'ℹ️ Aktif Etkinlik Yok',
+              description: 'Şu anda devam eden bir etkinlik bulunmuyor.',
+              color: UI_COLORS.amber,
+            }),
+            true,
+          ),
+        );
+        return;
+      }
+
+      const stoppedChannelId = stoppedGuess?.channelId ?? stoppedQuick?.channelId;
+      await interaction.reply(
+        v2Payload(
+          buildInfoCard({
+            title: '🛑 Etkinlik Durduruldu',
+            description: `<#${stoppedChannelId}> kanalındaki aktif etkinlik yönetici tarafından iptal edildi.`,
+            color: UI_COLORS.emerald,
+          }),
+          true,
+        ),
+      );
+      return;
+    }
+
     if (subcommand === 'sayı-tahmini') {
       const min = interaction.options.getInteger('min') ?? undefined;
       const max = interaction.options.getInteger('max') ?? undefined;
@@ -157,6 +192,7 @@ export const etkinlikCommand: SlashCommand = {
         ...(min !== undefined ? { min } : {}),
         ...(max !== undefined ? { max } : {}),
         ...(rewardPoints !== undefined ? { rewardPoints } : {}),
+        mentionRole: false,
       });
 
       if (!result.ok) {
@@ -179,12 +215,10 @@ export const etkinlikCommand: SlashCommand = {
     }
 
     if (subcommand === 'rastgele') {
-      const result = await launchRandomEventRound(
-        client,
-        interaction.guildId,
-        targetChannelId,
-        rewardPoints,
-      );
+      const result = await launchRandomEventRound(client, interaction.guildId, targetChannelId, {
+        ...(rewardPoints !== undefined ? { rewardPoints } : {}),
+        mentionRole: false,
+      });
 
       if (!result.ok) {
         const errCard = buildInfoCard({
@@ -211,7 +245,10 @@ export const etkinlikCommand: SlashCommand = {
       interaction.guildId,
       targetChannelId,
       eventType,
-      rewardPoints !== undefined ? { rewardPoints } : undefined,
+      {
+        ...(rewardPoints !== undefined ? { rewardPoints } : {}),
+        mentionRole: false,
+      },
     );
 
     if (!result.ok) {

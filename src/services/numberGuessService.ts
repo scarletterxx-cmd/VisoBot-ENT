@@ -29,6 +29,7 @@ export type GuessOutcome =
       type: 'won';
       secret: number;
       attempts: number;
+      elapsedMs: number;
       rewardPoints: number;
       totalVisoPoints: number;
     };
@@ -57,6 +58,14 @@ export class NumberGuessService {
 
   getActiveRound(guildId: string): ActiveNumberGuessRound | null {
     return this.activeRounds.get(guildId) ?? null;
+  }
+
+  cancelRound(guildId: string): ActiveNumberGuessRound | null {
+    const existing = this.activeRounds.get(guildId);
+    if (!existing) return null;
+    clearTimeout(existing.timeoutTimer);
+    this.activeRounds.delete(guildId);
+    return existing;
   }
 
   startRound(params: {
@@ -163,6 +172,7 @@ export class NumberGuessService {
         type: 'won',
         secret: round.secret,
         attempts: round.attempts,
+        elapsedMs: Math.max(0, timestamp - round.startedAtMs),
         rewardPoints: round.rewardPoints,
         totalVisoPoints,
       };

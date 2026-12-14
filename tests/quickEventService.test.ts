@@ -61,7 +61,7 @@ describe('QuickEventService', () => {
       userId: 'u2',
       content: `  ${targetWord.toLocaleLowerCase('tr-TR')}  `,
     });
-    expect(win).toEqual({
+    expect(win).toMatchObject({
       type: 'won',
       eventType: 'kelime',
       answerDisplay: targetWord,
@@ -69,6 +69,7 @@ describe('QuickEventService', () => {
       rewardPoints: 8,
       totalVisoPoints: 8,
     });
+    if (win.type === 'won') expect(win.elapsedMs).toBeGreaterThanOrEqual(0);
   });
 
   it('runs a Quick Math round and awards VisoPuan to the first solver', async () => {
@@ -90,7 +91,7 @@ describe('QuickEventService', () => {
       userId: 'u1',
       content: String(answer),
     });
-    expect(won).toEqual({
+    expect(won).toMatchObject({
       type: 'won',
       eventType: 'matematik',
       answerDisplay: String(answer),
@@ -98,6 +99,7 @@ describe('QuickEventService', () => {
       rewardPoints: 10,
       totalVisoPoints: 10,
     });
+    if (won.type === 'won') expect(won.elapsedMs).toBeGreaterThanOrEqual(0);
   });
 
   it('enforces one attempt per user in Button Trivia and closes on win or timeout', async () => {
@@ -117,7 +119,8 @@ describe('QuickEventService', () => {
     if (!started.ok || started.round.type !== 'bilgi') return;
 
     const question = TRIVIA_QUESTIONS[0]!;
-    const wrongIdx = (question.correctIndex + 1) % 4;
+    const correctIdx = started.round.correctIndex;
+    const wrongIdx = (correctIdx + 1) % 4;
 
     const wrong = await service.handleTriviaClick({
       guildId: GUILD_ID,
@@ -133,7 +136,7 @@ describe('QuickEventService', () => {
       channelId: CHANNEL_ID,
       roundId: started.round.id,
       userId: 'u1',
-      choiceIndex: question.correctIndex,
+      choiceIndex: correctIdx,
     });
     expect(secondTry).toEqual({ type: 'already_tried' });
 
@@ -142,7 +145,7 @@ describe('QuickEventService', () => {
       channelId: CHANNEL_ID,
       roundId: started.round.id,
       userId: 'u2',
-      choiceIndex: question.correctIndex,
+      choiceIndex: correctIdx,
     });
     expect(win.type).toBe('won');
     if (win.type === 'won') {
@@ -152,5 +155,51 @@ describe('QuickEventService', () => {
     expect(service.getActiveRound(GUILD_ID)).toBeNull();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(onTimeout).not.toHaveBeenCalled();
+  });
+
+  it('has expanded question/word banks, accepts ASCII-typed Turkish words, triggers halfway hints, and supports cancelRound', async () => {
+    vi.useFakeTimers();
+    expect(TRIVIA_QUESTIONS.length).toBeGreaterThanOrEqual(140);
+    expect(SCRAMBLE_WORDS.length).toBeGreaterThanOrEqual(150);
+
+    const { service } = setup(0);
+    const onHint = vi.fn();
+    const onTimeout = vi.fn();
+
+    const started = service.startRound({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      type: 'kelime',
+      durationMs: 40_000,
+      onHint,
+      onTimeout,
+    });
+    expect(started.ok).toBe(true);
+    if (!started.ok || started.round.type !== 'kelime') return;
+    expect(started.round.word).toBe('Gökyüzü');
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onHint).toHaveBeenCalledTimes(1);
+
+    // ASCII-typed Turkish without diacritics ("gokyuzu") must be accepted
+    const win = await service.handleChatAnswer({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      userId: 'u1',
+      content: 'gokyuzu',
+    });
+    expect(win.type).toBe('won');
+
+    // cancelRound cleanly stops an active round
+    const r2 = service.startRound({
+      guildId: GUILD_ID,
+      channelId: CHANNEL_ID,
+      type: 'matematik',
+      durationMs: 30_000,
+      onTimeout,
+    });
+    expect(r2.ok).toBe(true);
+    expect(service.cancelRound(GUILD_ID)).not.toBeNull();
+    expect(service.getActiveRound(GUILD_ID)).toBeNull();
   });
 });

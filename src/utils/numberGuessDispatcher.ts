@@ -8,6 +8,7 @@ import {
   buildNumberGuessTimeoutCard,
   buildQuickEventStartCard,
   buildQuickEventTimeoutCard,
+  buildWordHintCard,
 } from './eventUi.js';
 import { logger } from './logger.js';
 import { v2Payload } from './ui.js';
@@ -40,6 +41,7 @@ export async function launchNumberGuessRound(
     max?: number;
     rewardPoints?: number;
     durationMs?: number;
+    mentionRole?: boolean;
   },
 ): Promise<LaunchNumberGuessResult> {
   const existingQuick = client.quickEvents.getActiveRound(guildId);
@@ -92,6 +94,8 @@ export async function launchNumberGuessRound(
     };
   }
 
+  const effectiveRoleId = (overrides?.mentionRole ?? true) ? settings.eventRoleId : null;
+
   try {
     await channel.send({
       ...v2Payload(
@@ -100,12 +104,14 @@ export async function launchNumberGuessRound(
           max: started.round.max,
           rewardPoints: started.round.rewardPoints,
           endsAtMs: started.round.endsAtMs,
-          mentionRoleId: settings.eventRoleId,
+          mentionRoleId: effectiveRoleId,
         }),
         false,
-        { allowNotifications: Boolean(settings.eventRoleId) },
+        { allowNotifications: Boolean(effectiveRoleId) },
       ),
-      allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { parse: [] },
+      allowedMentions: effectiveRoleId
+        ? { parse: [], roles: [effectiveRoleId] }
+        : { parse: [], users: [], roles: [] },
     });
   } catch (err) {
     logger.warn({ err, channelId }, 'Failed to post number guess start card');
@@ -133,6 +139,7 @@ export async function launchQuickEventRound(
   overrides?: {
     rewardPoints?: number;
     durationMs?: number;
+    mentionRole?: boolean;
   },
 ): Promise<LaunchQuickEventResult> {
   const existingGuess = client.numberGuess.getActiveRound(guildId);
@@ -158,6 +165,7 @@ export async function launchQuickEventRound(
     };
   }
 
+  const effectiveRoleId = (overrides?.mentionRole ?? true) ? settings.eventRoleId : null;
   let startMessagePromise: Promise<Message | null> | null = null;
 
   const started = client.quickEvents.startRound({
@@ -166,6 +174,17 @@ export async function launchQuickEventRound(
     type,
     rewardPoints,
     durationMs,
+    onHint: (round, hintText) => {
+      const hintCard = buildWordHintCard({
+        scrambled: round.scrambled,
+        category: round.category,
+        hintText,
+        endsAtMs: round.endsAtMs,
+      });
+      void channel.send(v2Payload(hintCard)).catch((err: unknown) => {
+        logger.debug({ err, channelId }, 'Failed to send scramble hint card');
+      });
+    },
     onTimeout: (round) => {
       void (async () => {
         if (round.type === 'bilgi' && startMessagePromise) {
@@ -175,7 +194,7 @@ export async function launchQuickEventRound(
               .edit({
                 components: [
                   buildQuickEventStartCard(round, {
-                    mentionRoleId: settings.eventRoleId,
+                    mentionRoleId: effectiveRoleId,
                     disabledButtons: true,
                   }),
                 ],
@@ -203,12 +222,14 @@ export async function launchQuickEventRound(
       .send({
         ...v2Payload(
           buildQuickEventStartCard(started.round, {
-            mentionRoleId: settings.eventRoleId,
+            mentionRoleId: effectiveRoleId,
           }),
           false,
-          { allowNotifications: Boolean(settings.eventRoleId) },
+          { allowNotifications: Boolean(effectiveRoleId) },
         ),
-        allowedMentions: settings.eventRoleId ? { roles: [settings.eventRoleId] } : { parse: [] },
+        allowedMentions: effectiveRoleId
+          ? { parse: [], roles: [effectiveRoleId] }
+          : { parse: [], users: [], roles: [] },
       })
       .catch((err: unknown) => {
         logger.warn({ err, channelId }, 'Failed to post quick event start card');
@@ -242,24 +263,19 @@ export async function launchRandomEventRound(
   client: VisoClient,
   guildId: string,
   channelId: string,
-  rewardPoints?: number,
+  options?: { rewardPoints?: number; mentionRole?: boolean },
 ) {
   const chosen = ALL_EVENT_TYPES[randomInt(ALL_EVENT_TYPES.length)]!;
   if (chosen === 'sayi-tahmini') {
-    return launchNumberGuessRound(
-      client,
-      guildId,
-      channelId,
-      rewardPoints !== undefined ? { rewardPoints } : undefined,
-    );
+    return launchNumberGuessRound(client, guildId, channelId, {
+      ...(options?.rewardPoints !== undefined ? { rewardPoints: options.rewardPoints } : {}),
+      ...(options?.mentionRole !== undefined ? { mentionRole: options.mentionRole } : {}),
+    });
   }
-  return launchQuickEventRound(
-    client,
-    guildId,
-    channelId,
-    chosen,
-    rewardPoints !== undefined ? { rewardPoints } : undefined,
-  );
+  return launchQuickEventRound(client, guildId, channelId, chosen, {
+    ...(options?.rewardPoints !== undefined ? { rewardPoints: options.rewardPoints } : {}),
+    ...(options?.mentionRole !== undefined ? { mentionRole: options.mentionRole } : {}),
+  });
 }
 
 export async function rescheduleGuildNumberGuess(

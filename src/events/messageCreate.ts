@@ -74,6 +74,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
         winnerId: message.author.id,
         secret: guessOutcome.secret,
         attempts: guessOutcome.attempts,
+        elapsedMs: guessOutcome.elapsedMs,
         rewardPoints: guessOutcome.rewardPoints,
         totalVisoPoints: guessOutcome.totalVisoPoints,
       });
@@ -104,6 +105,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
         winnerId: message.author.id,
         answerDisplay: quickOutcome.answerDisplay,
         attempts: quickOutcome.attempts,
+        elapsedMs: quickOutcome.elapsedMs,
         rewardPoints: quickOutcome.rewardPoints,
         totalVisoPoints: quickOutcome.totalVisoPoints,
       });
