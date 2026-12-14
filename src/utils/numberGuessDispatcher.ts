@@ -11,7 +11,16 @@ import {
   buildWordHintCard,
 } from './eventUi.js';
 import { logger } from './logger.js';
+import { getZonedWeekContext } from './time.js';
 import { v2Payload } from './ui.js';
+
+export function isWithinQuietHours(hour: number, startHour: number, endHour: number): boolean {
+  if (startHour === endHour) return false;
+  if (startHour < endHour) {
+    return hour >= startHour && hour < endHour;
+  }
+  return hour >= startHour || hour < endHour;
+}
 
 export type LaunchNumberGuessResult =
   | {
@@ -196,6 +205,7 @@ export async function launchQuickEventRound(
                   buildQuickEventStartCard(round, {
                     mentionRoleId: effectiveRoleId,
                     disabledButtons: true,
+                    revealCorrectIndex: round.correctIndex,
                   }),
                 ],
               })
@@ -286,6 +296,32 @@ export async function rescheduleGuildNumberGuess(
   client.numberGuess.scheduleGuildAutoRound(settings, async (targetGuildId) => {
     const latest = await client.engagement.getGuildSettings(targetGuildId);
     if (!latest.guessEnabled || !latest.eventChannelId) return;
+
+    // #29 Quiet Hours guard (default 00:00 - 08:00 Europe/Istanbul)
+    if (latest.eventQuietHoursEnabled) {
+      const { hour } = getZonedWeekContext(Date.now(), 'Europe/Istanbul');
+      if (isWithinQuietHours(hour, latest.eventQuietStartHour, latest.eventQuietEndHour)) {
+        logger.debug({ guildId: targetGuildId, hour }, 'Skipping auto event during quiet hours');
+        return;
+      }
+    }
+
+    // #30 Dead-channel guard: skip if the latest message in the event channel is already from a bot
+    if (latest.eventRequireActivity) {
+      const channel = await client.channels.fetch(latest.eventChannelId).catch(() => null);
+      if (channel && channel.isTextBased() && 'messages' in channel) {
+        const recent = await channel.messages.fetch({ limit: 1 }).catch(() => null);
+        const lastMsg = recent?.first();
+        if (lastMsg && lastMsg.author.bot) {
+          logger.debug(
+            { guildId: targetGuildId, channelId: latest.eventChannelId },
+            'Skipping auto event because channel has no human messages since last bot post',
+          );
+          return;
+        }
+      }
+    }
+
     if (latest.autoEventMode === 'guess_only') {
       await launchNumberGuessRound(client, targetGuildId, latest.eventChannelId);
     } else {

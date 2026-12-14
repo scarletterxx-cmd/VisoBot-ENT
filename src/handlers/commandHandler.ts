@@ -1,15 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VisoClient } from '../client/VisoClient.js';
-import type { SlashCommand } from '../types/command.js';
+import type { AnyBotCommand } from '../types/command.js';
 import { logger } from '../utils/logger.js';
 import { loadModules } from '../utils/moduleLoader.js';
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-function isSlashCommand(value: unknown): value is SlashCommand {
+function isBotCommand(value: unknown): value is AnyBotCommand {
   if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<SlashCommand>;
+  const candidate = value as Partial<AnyBotCommand>;
   return (
     typeof candidate.data?.name === 'string' &&
     typeof candidate.data?.toJSON === 'function' &&
@@ -18,17 +18,17 @@ function isSlashCommand(value: unknown): value is SlashCommand {
 }
 
 /**
- * Discovers all slash commands under {@link commandsDir} and registers them on {@link client} when provided.
+ * Discovers all slash and context menu commands under {@link commandsDir} and registers them on {@link client} when provided.
  */
 export async function loadCommands(
   client?: VisoClient,
   commandsDir = path.resolve(CURRENT_DIR, '../commands'),
-): Promise<SlashCommand[]> {
+): Promise<AnyBotCommand[]> {
   const modules = await loadModules<unknown>(commandsDir);
-  const commands: SlashCommand[] = [];
+  const commands: AnyBotCommand[] = [];
 
   for (const { filePath, module } of modules) {
-    if (!isSlashCommand(module)) {
+    if (!isBotCommand(module)) {
       logger.warn({ filePath }, 'Skipping command file without valid { data, execute } export');
       continue;
     }
@@ -39,6 +39,6 @@ export async function loadCommands(
     commands.push(module);
   }
 
-  logger.info({ count: commands.length }, 'Loaded slash commands');
+  logger.info({ count: commands.length }, 'Loaded application commands');
   return commands;
 }

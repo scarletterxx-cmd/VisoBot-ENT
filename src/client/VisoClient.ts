@@ -11,10 +11,10 @@ import type { StarboardService } from '../services/starboardService.js';
 import type { VibeCheckService } from '../services/vibeCheckService.js';
 import type { VoiceActivityService } from '../services/voiceActivityService.js';
 import type { WeeklyChampionsService } from '../services/weeklyChampionsService.js';
-import type { SlashCommand } from '../types/command.js';
+import type { AnyBotCommand } from '../types/command.js';
 
 export class VisoClient extends Client {
-  public readonly commands = new Collection<string, SlashCommand>();
+  public readonly commands = new Collection<string, AnyBotCommand>();
   public readonly cooldowns = new Collection<string, Collection<string, number>>();
   public readonly engagement: EngagementService;
   public readonly happyHour: HappyHourService;

@@ -1,7 +1,9 @@
 import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../../config/economy.js';
+import type { ShopCategory } from '../../services/shopService.js';
 import type { SlashCommand } from '../../types/command.js';
+import { dispatchAuditLog } from '../../utils/auditLog.js';
 import { syncPublicShopMessage } from '../../utils/shopShowcase.js';
 import { buildShopConfigCard } from '../../utils/shopUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
@@ -115,6 +117,40 @@ export const magazaAyarCommand: SlashCommand = {
             .setDescription('Süre (0 = Kalıcı, varsayılan: 30)')
             .setMinValue(0)
             .setMaxValue(365)
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('indirim')
+        .setDescription('Mağazada süreli indirim kampanyası başlatır veya kapatır')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('yüzde')
+            .setDescription('İndirim yüzdesi (0 = Kampanyayı bitir, 5-80 = İndirim oranı)')
+            .setMinValue(0)
+            .setMaxValue(80)
+            .setRequired(true),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('süre_saat')
+            .setDescription('Kampanya süresi (saat, varsayılan: 24)')
+            .setMinValue(1)
+            .setMaxValue(168)
+            .setRequired(false),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('kategori')
+            .setDescription('İndirimin geçerli olacağı kategori (varsayılan: Tüm Mağaza)')
+            .addChoices(
+              { name: '🛒 Tüm Mağaza', value: 'all' },
+              { name: '🎨 Renk Rolleri', value: 'color' },
+              { name: '🌟 Özel Roller (Visored Star)', value: 'special_role' },
+              { name: '💬 Sohbet Yetkileri', value: 'chat_perm' },
+              { name: '👑 Kişisel Özel Rol', value: 'custom_role' },
+            )
             .setRequired(false),
         ),
     ),
@@ -288,6 +324,45 @@ export const magazaAyarCommand: SlashCommand = {
         client.shop.getItems(interaction.guildId, { includeDisabled: true }),
       ]);
       await interaction.reply(v2Payload(buildShopConfigCard(settings, items), true));
+      return;
+    }
+
+    if (sub === 'indirim') {
+      const percent = interaction.options.getInteger('yüzde', true);
+      const hours = interaction.options.getInteger('süre_saat') ?? 24;
+      const category = (interaction.options.getString('kategori') ?? 'all') as 'all' | ShopCategory;
+
+      if (percent === 0) {
+        const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+          shopDiscountPercent: 0,
+          shopDiscountCategory: null,
+          shopDiscountEndsAt: null,
+        });
+        await syncPublicShopMessage(client, interaction.guildId);
+        void dispatchAuditLog(client, interaction.guildId, {
+          title: '🏷️ Mağaza Kampanyası Sonlandırıldı',
+          description: `<@${interaction.user.id}> aktif mağaza indirim kampanyasını kapattı.`,
+          color: UI_COLORS.amber,
+        });
+        const items = await client.shop.getItems(interaction.guildId, { includeDisabled: true });
+        await interaction.reply(v2Payload(buildShopConfigCard(updated, items), true));
+        return;
+      }
+
+      const endsAt = Date.now() + hours * 60 * 60 * 1000;
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        shopDiscountPercent: percent,
+        shopDiscountCategory: category,
+        shopDiscountEndsAt: endsAt,
+      });
+      await syncPublicShopMessage(client, interaction.guildId);
+      void dispatchAuditLog(client, interaction.guildId, {
+        title: '🔥 Mağaza İndirim Kampanyası Başlatıldı',
+        description: `<@${interaction.user.id}> tarafından **%${percent}** indirim başlatıldı (Kategori: \`${category}\`, Bitiş: <t:${Math.floor(endsAt / 1000)}:R>).`,
+        color: UI_COLORS.gold,
+      });
+      const items = await client.shop.getItems(interaction.guildId, { includeDisabled: true });
+      await interaction.reply(v2Payload(buildShopConfigCard(updated, items), true));
     }
   },
 };

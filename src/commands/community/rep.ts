@@ -121,6 +121,7 @@ export const repCommand: SlashCommand = {
       repCardMessage: recipientProfile.repCardMessage,
       repCardImageUrl: recipientProfile.repCardImageUrl,
       repCardImageData: recipientProfile.repCardImageData,
+      repCardColorHex: recipientProfile.repCardColorHex,
       sourceLabel: 'Slash komutu (/rep) • Kendi kartını /rep-kart ile özelleştirebilirsin',
       includeProfileButton: true,
     });
@@ -140,6 +141,7 @@ export const repCommand: SlashCommand = {
       repCardMessage: recipientProfile.repCardMessage,
       repCardImageUrl: recipientProfile.repCardImageUrl,
       repCardImageData: recipientProfile.repCardImageData,
+      repCardColorHex: recipientProfile.repCardColorHex,
       sourceChannelId: interaction.channelId,
       sourceLabel: 'Kaynak: /rep komutu',
     });

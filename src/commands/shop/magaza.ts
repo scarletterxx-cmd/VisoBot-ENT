@@ -48,6 +48,7 @@ export const magazaCommand: SlashCommand = {
       activePurchases,
       mainChatChannelId: settings.mainChatChannelId,
       activeTab,
+      settings,
     });
 
     await interaction.reply(v2Payload(card, true));

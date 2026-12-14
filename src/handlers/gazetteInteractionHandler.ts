@@ -13,6 +13,7 @@ import type { GazetteCategoryKey, GazetteTone } from '../db/types.js';
 import { ALL_GAZETTE_CATEGORIES } from '../services/gazetteService.js';
 import {
   buildGazetteAdminPanelCard,
+  buildGazetteArchiveCard,
   buildGazetteEditionCard,
   buildGazettePersonalReportCard,
 } from '../utils/gazetteUi.js';
@@ -22,7 +23,7 @@ import { resolveDisplayNames } from '../utils/userNames.js';
 const TONE_CYCLE: readonly GazetteTone[] = ['magazin', 'resmi', 'kaos'];
 
 export async function handleGazetteButton(interaction: ButtonInteraction): Promise<boolean> {
-  const [namespace, action, arg] = interaction.customId.split(':');
+  const [namespace, action, arg, mode] = interaction.customId.split(':');
   if (namespace !== 'gazete' && namespace !== 'gazeteayar') return false;
   if (!interaction.inGuild() || !interaction.guildId) return true;
 
@@ -112,6 +113,50 @@ export async function handleGazetteButton(interaction: ButtonInteraction): Promi
         ),
       );
     await interaction.showModal(modal);
+    return true;
+  }
+
+  if (action === 'archive') {
+    const archives = await client.gazette.getArchiveList(interaction.guildId, 25);
+    if (archives.length === 0) {
+      await interaction.reply(
+        v2Payload(
+          buildInfoCard({
+            title: '📚 Arşiv Henüz Boş',
+            description:
+              'Henüz arşivlenmiş bir VisoGazete baskısı yok. İlk sayı basıldığında otomatik olarak burada saklanacak!',
+            color: UI_COLORS.amber,
+          }),
+          true,
+        ),
+      );
+      return true;
+    }
+
+    const parsedIdx = Number(arg ?? 0);
+    const safeIdx = Number.isInteger(parsedIdx)
+      ? Math.max(0, Math.min(archives.length - 1, parsedIdx))
+      : 0;
+    const selected = archives[safeIdx]!;
+    const userIds = selected.awards.flatMap((a) =>
+      a.secondaryUserId ? [a.primaryUserId, a.secondaryUserId] : [a.primaryUserId],
+    );
+    const displayNames = await resolveDisplayNames(client, interaction.guild, userIds);
+    const card = buildGazetteArchiveCard({
+      archive: selected,
+      index: safeIdx,
+      total: archives.length,
+      displayNames,
+    });
+
+    if (mode === 'open') {
+      await interaction.reply(v2Payload(card, true));
+    } else {
+      await interaction.update({
+        components: [card],
+        allowedMentions: { parse: [], users: [], roles: [] },
+      });
+    }
     return true;
   }
 

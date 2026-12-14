@@ -5,6 +5,7 @@ import type {
   BlindBuddyConfig,
   BlindBuddyWeekState,
   ClaimDailyOutcome,
+  GazetteArchivedEdition,
   GazetteConfig,
   GazettePairMetrics,
   GazetteUserMetrics,
@@ -17,6 +18,7 @@ import type {
   RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
+  RoomPreset,
   ShopItem,
   SpendPointsResult,
   StarboardEntry,
@@ -66,6 +68,7 @@ export class MongoRepository implements BotRepository {
   private readonly gazetteConfigs: Collection<GazetteConfig>;
   private readonly gazetteMetrics: Collection<GazetteUserMetrics>;
   private readonly gazettePairs: Collection<GazettePairMetrics>;
+  private readonly gazetteEditions: Collection<GazetteArchivedEdition>;
   private readonly blindBuddyConfigs: Collection<BlindBuddyConfig>;
   private readonly blindBuddyWeeks: Collection<BlindBuddyWeekState>;
   private readonly vibeCheckConfigs: Collection<VibeCheckConfig>;
@@ -86,6 +89,7 @@ export class MongoRepository implements BotRepository {
     this.gazetteConfigs = this.db.collection<GazetteConfig>('gazette_configs');
     this.gazetteMetrics = this.db.collection<GazetteUserMetrics>('gazette_weekly_metrics');
     this.gazettePairs = this.db.collection<GazettePairMetrics>('gazette_weekly_pairs');
+    this.gazetteEditions = this.db.collection<GazetteArchivedEdition>('gazette_editions');
     this.blindBuddyConfigs = this.db.collection<BlindBuddyConfig>('blind_buddy_configs');
     this.blindBuddyWeeks = this.db.collection<BlindBuddyWeekState>('blind_buddy_weeks');
     this.vibeCheckConfigs = this.db.collection<VibeCheckConfig>('vibe_check_configs');
@@ -125,6 +129,7 @@ export class MongoRepository implements BotRepository {
         { unique: true },
       ),
       this.gazettePairs.createIndex({ guildId: 1, weekKey: 1, score: -1 }),
+      this.gazetteEditions.createIndex({ guildId: 1, issueNumber: 1 }, { unique: true }),
       this.blindBuddyConfigs.createIndex({ guildId: 1 }, { unique: true }),
       this.blindBuddyWeeks.createIndex({ guildId: 1, weekKey: 1 }, { unique: true }),
       this.vibeCheckConfigs.createIndex({ guildId: 1 }, { unique: true }),
@@ -154,6 +159,10 @@ export class MongoRepository implements BotRepository {
           repCardMessage: null,
           repCardImageUrl: null,
           repCardImageData: null,
+          repCardColorHex: null,
+          dailyReminderOptIn: false,
+          lastDailyReminderDay: null,
+          roomPreset: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         },
@@ -178,6 +187,10 @@ export class MongoRepository implements BotRepository {
       repCardMessage: doc.repCardMessage ?? null,
       repCardImageUrl: doc.repCardImageUrl ?? null,
       repCardImageData: doc.repCardImageData ?? null,
+      repCardColorHex: doc.repCardColorHex ?? null,
+      dailyReminderOptIn: Boolean(doc.dailyReminderOptIn),
+      lastDailyReminderDay: doc.lastDailyReminderDay ?? null,
+      roomPreset: doc.roomPreset ?? null,
     };
   }
 
@@ -193,6 +206,8 @@ export class MongoRepository implements BotRepository {
       permKey: doc.permKey,
       expiresAt: doc.expiresAt,
       active: doc.active,
+      autoRenew: Boolean(doc.autoRenew),
+      expiryWarnedAt: doc.expiryWarnedAt ?? null,
       createdAt: doc.createdAt,
     };
   }
@@ -229,6 +244,7 @@ export class MongoRepository implements BotRepository {
       repCardMessage?: string | null;
       repCardImageUrl?: string | null;
       repCardImageData?: string | null;
+      repCardColorHex?: string | null;
     },
     timestamp: number,
   ): Promise<UserProfile> {
@@ -237,6 +253,7 @@ export class MongoRepository implements BotRepository {
     if (patch.repCardMessage !== undefined) setFields.repCardMessage = patch.repCardMessage;
     if (patch.repCardImageUrl !== undefined) setFields.repCardImageUrl = patch.repCardImageUrl;
     if (patch.repCardImageData !== undefined) setFields.repCardImageData = patch.repCardImageData;
+    if (patch.repCardColorHex !== undefined) setFields.repCardColorHex = patch.repCardColorHex;
 
     const updated = await this.users.findOneAndUpdate(
       { guildId, userId },
@@ -245,6 +262,48 @@ export class MongoRepository implements BotRepository {
     );
 
     return this.stripUser(updated!);
+  }
+
+  async updateUserPreferences(
+    guildId: string,
+    userId: string,
+    patch: {
+      dailyReminderOptIn?: boolean;
+      lastDailyReminderDay?: string | null;
+      roomPreset?: RoomPreset | null;
+    },
+    timestamp: number,
+  ): Promise<UserProfile> {
+    await this.ensureUserDoc(guildId, userId, timestamp);
+    const setFields: Partial<UserDoc> = { updatedAt: timestamp };
+    if (patch.dailyReminderOptIn !== undefined) {
+      setFields.dailyReminderOptIn = patch.dailyReminderOptIn;
+    }
+    if (patch.lastDailyReminderDay !== undefined) {
+      setFields.lastDailyReminderDay = patch.lastDailyReminderDay;
+    }
+    if (patch.roomPreset !== undefined) {
+      setFields.roomPreset = patch.roomPreset;
+    }
+
+    const updated = await this.users.findOneAndUpdate(
+      { guildId, userId },
+      { $set: setFields },
+      { returnDocument: 'after' },
+    );
+    return this.stripUser(updated!);
+  }
+
+  async getDailyReminderCandidates(today: string, minStreak: number): Promise<UserProfile[]> {
+    const docs = await this.users
+      .find({
+        dailyReminderOptIn: true,
+        streakCount: { $gte: minStreak },
+        lastDailyDay: { $ne: today },
+        lastDailyReminderDay: { $ne: today },
+      })
+      .toArray();
+    return docs.map((d) => this.stripUser(d));
   }
 
   async recordVoiceMinutes(params: {
@@ -679,6 +738,7 @@ export class MongoRepository implements BotRepository {
       bannedUserIds: Array.isArray(doc.bannedUserIds) ? doc.bannedUserIds : [],
       allowedUserIds: Array.isArray(doc.allowedUserIds) ? doc.allowedUserIds : [],
       moderatorUserIds: Array.isArray(doc.moderatorUserIds) ? doc.moderatorUserIds : [],
+      expiryWarned: Boolean(doc.expiryWarned),
     };
   }
 
@@ -797,7 +857,22 @@ export class MongoRepository implements BotRepository {
 
   async extendPurchase(id: string, expiresAt: number): Promise<void> {
     if (!ObjectId.isValid(id)) return;
-    await this.userPurchases.updateOne({ _id: new ObjectId(id) }, { $set: { expiresAt } });
+    await this.userPurchases.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { expiresAt, expiryWarnedAt: null } },
+    );
+  }
+
+  async updatePurchaseMeta(
+    id: string,
+    patch: { autoRenew?: boolean; expiryWarnedAt?: number | null },
+  ): Promise<void> {
+    if (!ObjectId.isValid(id)) return;
+    const setFields: Partial<UserPurchaseDoc> = {};
+    if (patch.autoRenew !== undefined) setFields.autoRenew = patch.autoRenew;
+    if (patch.expiryWarnedAt !== undefined) setFields.expiryWarnedAt = patch.expiryWarnedAt;
+    if (Object.keys(setFields).length === 0) return;
+    await this.userPurchases.updateOne({ _id: new ObjectId(id) }, { $set: setFields });
   }
 
   async deactivatePurchase(id: string): Promise<void> {
@@ -1071,6 +1146,22 @@ export class MongoRepository implements BotRepository {
       score: d.score ?? 0,
       updatedAt: d.updatedAt ?? 0,
     }));
+  }
+
+  async saveGazetteArchive(edition: GazetteArchivedEdition): Promise<void> {
+    await this.gazetteEditions.updateOne(
+      { guildId: edition.guildId, issueNumber: edition.issueNumber },
+      { $set: { ...edition } },
+      { upsert: true },
+    );
+  }
+
+  async getGazetteArchiveList(guildId: string, limit = 25): Promise<GazetteArchivedEdition[]> {
+    return this.gazetteEditions
+      .find({ guildId }, { projection: { _id: 0 } })
+      .sort({ issueNumber: -1 })
+      .limit(limit)
+      .toArray();
   }
 
   async getBlindBuddyConfig(guildId: string): Promise<BlindBuddyConfig | null> {

@@ -70,11 +70,17 @@ export function buildNumberGuessWinCard(params: {
   elapsedMs?: number;
   rewardPoints: number;
   totalVisoPoints: number;
+  comboStreak?: number;
+  comboBonus?: number;
 }): ContainerBuilder {
   const winnerLabel = params.winnerName ? `**${params.winnerName}**` : `<@${params.winnerId}>`;
   const speedLine =
     params.elapsedMs !== undefined
       ? `> ⚡ **Süre:** \`${(params.elapsedMs / 1000).toFixed(1)} saniye\``
+      : null;
+  const comboLine =
+    params.comboBonus && params.comboBonus > 0 && params.comboStreak
+      ? `> 🔥 **Galibiyet Serisi:** \`${params.comboStreak}x Combo\` (\`+${params.comboBonus} ${ECONOMY_CONFIG.currencyName}\` bonus!)`
       : null;
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.emerald)
@@ -89,6 +95,7 @@ export function buildNumberGuessWinCard(params: {
         [
           `> 🎯 **Tutulan Sayı:** \`${params.secret}\``,
           `> 💎 **Kazanılan Ödül:** \`+${params.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          ...(comboLine ? [comboLine] : []),
           `> 💰 **Yeni Bakiye:** \`${params.totalVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 📊 **Toplam Deneme:** \`${params.attempts} tahmin\``,
           ...(speedLine ? [speedLine] : []),
@@ -124,7 +131,11 @@ export function buildNumberGuessTimeoutCard(params: {
 
 export function buildQuickEventStartCard(
   round: ActiveQuickRound,
-  options?: { mentionRoleId?: string | null; disabledButtons?: boolean },
+  options?: {
+    mentionRoleId?: string | null;
+    disabledButtons?: boolean;
+    revealCorrectIndex?: number;
+  },
 ): ContainerBuilder {
   const meta = QUICK_EVENT_META[round.type];
   const endsUnix = Math.floor(round.endsAtMs / 1000);
@@ -177,6 +188,8 @@ export function buildQuickEventStartCard(
     const choiceLines = round.options
       .map((opt, idx) => `**${TRIVIA_LABELS[idx]})** ${opt}`)
       .join('\n');
+    const attemptLine =
+      round.attempts > 0 ? `> 👥 **Katılım:** \`${round.attempts} kişi denedi\`` : null;
 
     container
       .addTextDisplayComponents(
@@ -195,18 +208,26 @@ export function buildQuickEventStartCard(
             '',
             `> 💎 **Ödül:** \`+${round.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
             `> ⏳ **Bitiş:** <t:${endsUnix}:R>`,
+            ...(attemptLine ? [attemptLine] : []),
           ].join('\n'),
         ),
       )
       .addActionRowComponents(
         new ActionRowBuilder<ButtonBuilder>().addComponents(
-          round.options.map((_, idx) =>
-            new ButtonBuilder()
+          round.options.map((_, idx) => {
+            const reveal = options?.revealCorrectIndex;
+            const style =
+              reveal !== undefined
+                ? idx === reveal
+                  ? ButtonStyle.Success
+                  : ButtonStyle.Secondary
+                : ButtonStyle.Primary;
+            return new ButtonBuilder()
               .setCustomId(`trivia:${round.id}:${idx}`)
               .setLabel(TRIVIA_LABELS[idx]!)
-              .setStyle(ButtonStyle.Primary)
-              .setDisabled(Boolean(options?.disabledButtons)),
-          ),
+              .setStyle(style)
+              .setDisabled(Boolean(options?.disabledButtons));
+          }),
         ),
       )
       .addTextDisplayComponents(
@@ -248,12 +269,18 @@ export function buildQuickEventWinCard(params: {
   elapsedMs?: number;
   rewardPoints: number;
   totalVisoPoints: number;
+  comboStreak?: number;
+  comboBonus?: number;
 }): ContainerBuilder {
   const meta = QUICK_EVENT_META[params.eventType];
   const winnerLabel = params.winnerName ? `**${params.winnerName}**` : `<@${params.winnerId}>`;
   const speedLine =
     params.elapsedMs !== undefined
       ? `> ⚡ **Cevap Süresi:** \`${(params.elapsedMs / 1000).toFixed(1)} saniye\``
+      : null;
+  const comboLine =
+    params.comboBonus && params.comboBonus > 0 && params.comboStreak
+      ? `> 🔥 **Galibiyet Serisi:** \`${params.comboStreak}x Combo\` (\`+${params.comboBonus} ${ECONOMY_CONFIG.currencyName}\` bonus!)`
       : null;
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.emerald)
@@ -268,6 +295,7 @@ export function buildQuickEventWinCard(params: {
         [
           `> ✅ **Doğru Cevap:** \`${params.answerDisplay}\``,
           `> 💎 **Kazanılan Ödül:** \`+${params.rewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          ...(comboLine ? [comboLine] : []),
           `> 💰 **Yeni Bakiye:** \`${params.totalVisoPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> 📊 **Toplam Deneme:** \`${params.attempts}\``,
           ...(speedLine ? [speedLine] : []),
@@ -316,6 +344,13 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
     settings.autoEventMode === 'guess_only'
       ? '🎯 Yalnızca Sayı Tahmini'
       : '🎲 Karışık (Sayı, Kelime, Matematik, Bilgi)';
+  const padH = (h: number) => `${String(h).padStart(2, '0')}:00`;
+  const quietLabel = settings.eventQuietHoursEnabled
+    ? `✅ \`${padH(settings.eventQuietStartHour)} – ${padH(settings.eventQuietEndHour)}\` (TR)`
+    : '❌ Kapalı';
+  const activityLabel = settings.eventRequireActivity
+    ? '✅ Açık *(son mesaj botsa atlanır)*'
+    : '❌ Kapalı';
 
   return new ContainerBuilder()
     .setAccentColor(UI_COLORS.purple)
@@ -332,6 +367,8 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
           `> 🎭 **Etkinlik Rolü:** ${roleText}`,
           `> 🎪 **Otomatik Etkinlikler:** ${settings.guessEnabled ? '✅ Açık' : '❌ Kapalı'}`,
           `> 🔀 **Otomatik Mod:** ${modeLabel}`,
+          `> 🌙 **Sessiz Saatler:** ${quietLabel}`,
+          `> 🛡️ **Ölü Kanal Koruması:** ${activityLabel}`,
           `> 🔢 **Sayı Aralığı:** \`${settings.guessMin} - ${settings.guessMax}\``,
           `> 💎 **Ödül:** \`+${settings.guessRewardPoints} ${ECONOMY_CONFIG.currencyName}\``,
           `> ⏱️ **Otomatik Aralık:** \`${intervalMinutes} dakika\``,
@@ -352,8 +389,18 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
           .setEmoji('🔀')
           .setStyle(ButtonStyle.Primary),
         new ButtonBuilder()
+          .setCustomId('etkinlikayar:toggle_quiet')
+          .setLabel(settings.eventQuietHoursEnabled ? 'Sessiz: Açık' : 'Sessiz: Kapalı')
+          .setEmoji('🌙')
+          .setStyle(settings.eventQuietHoursEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('etkinlikayar:toggle_activity')
+          .setLabel(settings.eventRequireActivity ? 'Ölü Kanal: Açık' : 'Ölü Kanal: Kapalı')
+          .setEmoji('🛡️')
+          .setStyle(settings.eventRequireActivity ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
           .setCustomId('etkinlikayar:start_now')
-          .setLabel('Şimdi Başlat (Etiketsiz)')
+          .setLabel('Şimdi Başlat')
           .setEmoji('🎲')
           .setStyle(ButtonStyle.Success)
           .setDisabled(!settings.eventChannelId),

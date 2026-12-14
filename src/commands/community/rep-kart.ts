@@ -1,6 +1,7 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../../config/economy.js';
+import { parseHexColor } from '../../services/shopService.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildInfoCard, buildRepCardPayload, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
@@ -60,6 +61,14 @@ export const repKartCommand: SlashCommand = {
             .setDescription('Alternatif olarak doğrudan https:// görsel bağlantısı')
             .setMaxLength(500)
             .setRequired(false),
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('renk')
+            .setDescription('Kart şerit rengi hex kodu (örn: #FF2E93)')
+            .setMinLength(6)
+            .setMaxLength(7)
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -85,7 +94,8 @@ export const repKartCommand: SlashCommand = {
             .addChoices(
               { name: '🖼️ Sadece Fotoğraf', value: 'fotograf' },
               { name: '💬 Sadece Mesaj', value: 'mesaj' },
-              { name: '🗑️ Fotoğraf + Mesaj (Hepsi)', value: 'hepsi' },
+              { name: '🎨 Sadece Renk', value: 'renk' },
+              { name: '🗑️ Fotoğraf + Mesaj + Renk (Hepsi)', value: 'hepsi' },
             ),
         ),
     ),
@@ -131,6 +141,7 @@ export const repKartCommand: SlashCommand = {
           repCardMessage: profile.repCardMessage,
           repCardImageUrl: profile.repCardImageUrl,
           repCardImageData: profile.repCardImageData,
+          repCardColorHex: profile.repCardColorHex,
           isPreview: true,
           sourceLabel:
             target.id === interaction.user.id
@@ -151,7 +162,14 @@ export const repKartCommand: SlashCommand = {
           ? { repCardImageUrl: null, repCardImageData: null }
           : section === 'mesaj'
             ? { repCardMessage: null }
-            : { repCardMessage: null, repCardImageUrl: null, repCardImageData: null };
+            : section === 'renk'
+              ? { repCardColorHex: null }
+              : {
+                  repCardMessage: null,
+                  repCardImageUrl: null,
+                  repCardImageData: null,
+                  repCardColorHex: null,
+                };
 
       await client.engagement.updateRepCard(interaction.guildId, interaction.user.id, patch);
 
@@ -160,7 +178,9 @@ export const repKartCommand: SlashCommand = {
           ? 'özel fotoğrafın'
           : section === 'mesaj'
             ? 'özel mesajın'
-            : 'özel fotoğrafın ve mesajın';
+            : section === 'renk'
+              ? 'özel kart rengin'
+              : 'özel fotoğrafın, mesajın ve rengin';
 
       const card = buildInfoCard({
         title: '🗑️ Rep Kartı Sıfırlandı',
@@ -175,15 +195,31 @@ export const repKartCommand: SlashCommand = {
     const messageInput = interaction.options.getString('mesaj');
     const attachment = interaction.options.getAttachment('fotoğraf');
     const imageUrlInput = interaction.options.getString('görsel_url')?.trim() ?? null;
+    const colorInput = interaction.options.getString('renk')?.trim() ?? null;
 
-    if (messageInput === null && !attachment && !imageUrlInput) {
+    if (messageInput === null && !attachment && !imageUrlInput && !colorInput) {
       const card = buildInfoCard({
         title: 'ℹ️ Bilgi Gerekli',
-        description: 'En az bir alan girmelisin: `mesaj`, `fotoğraf` veya `görsel_url`.',
+        description: 'En az bir alan girmelisin: `mesaj`, `renk`, `fotoğraf` veya `görsel_url`.',
         color: UI_COLORS.amber,
       });
       await interaction.reply(v2Payload(card, true));
       return;
+    }
+
+    let parsedColorHex: string | undefined;
+    if (colorInput !== null) {
+      const parsed = parseHexColor(colorInput);
+      if (!parsed) {
+        const card = buildInfoCard({
+          title: '⚠️ Geçersiz Renk Kodu',
+          description: 'Kart rengi geçerli bir 6 haneli hex kodu olmalıdır (örn. `#FF2E93`).',
+          color: UI_COLORS.rose,
+        });
+        await interaction.reply(v2Payload(card, true));
+        return;
+      }
+      parsedColorHex = parsed;
     }
 
     if (attachment && imageUrlInput) {
@@ -213,10 +249,15 @@ export const repKartCommand: SlashCommand = {
       repCardMessage?: string | null;
       repCardImageUrl?: string | null;
       repCardImageData?: string | null;
+      repCardColorHex?: string | null;
     } = {};
 
     if (messageInput !== null) {
       patch.repCardMessage = messageInput;
+    }
+
+    if (parsedColorHex !== undefined) {
+      patch.repCardColorHex = parsedColorHex;
     }
 
     if (imageUrlInput !== null) {
@@ -292,6 +333,7 @@ export const repKartCommand: SlashCommand = {
         repCardMessage: updated.repCardMessage,
         repCardImageUrl: updated.repCardImageUrl,
         repCardImageData: updated.repCardImageData,
+        repCardColorHex: updated.repCardColorHex,
         isPreview: true,
         sourceLabel: '✅ Rep Kartın güncellendi! Birisi sana rep verdiğinde böyle görünecek.',
       },

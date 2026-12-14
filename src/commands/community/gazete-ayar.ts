@@ -9,8 +9,9 @@ import {
 } from '../../services/gazetteService.js';
 import { parseHexColor } from '../../services/shopService.js';
 import type { SlashCommand } from '../../types/command.js';
-import { buildGazetteAdminPanelCard } from '../../utils/gazetteUi.js';
+import { buildGazetteAdminPanelCard, buildGazetteArchiveCard } from '../../utils/gazetteUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import { resolveDisplayNames } from '../../utils/userNames.js';
 
 const CATEGORY_CHOICES = ALL_GAZETTE_CATEGORIES.map((key) => ({
   name: `${GAZETTE_CATEGORY_META[key].defaultEmoji} ${GAZETTE_CATEGORY_META[key].defaultTitle}`,
@@ -183,6 +184,18 @@ export const gazeteAyarCommand: SlashCommand = {
             .setName('kanal')
             .setDescription('Yalnızca bu baskı için farklı bir kanal seç')
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('arsiv')
+        .setDescription('Geçmişte yayınlanmış VisoGazete sayılarını görüntüler (Admin Özel)')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('sayi')
+            .setDescription('Belirli bir sayı numarası (boş bırakırsan en son baskı açılır)')
+            .setMinValue(1)
+            .setRequired(false),
         ),
     ),
   cooldown: 3,
@@ -385,6 +398,58 @@ export const gazeteAyarCommand: SlashCommand = {
             title: res.ok ? '🗞️ Baskı Yayınlandı!' : '❌ Baskı Yayınlanamadı',
             description: res.message,
             color: res.ok ? UI_COLORS.emerald : UI_COLORS.rose,
+          }),
+          true,
+        ),
+      );
+      return;
+    }
+
+    if (sub === 'arsiv') {
+      const requestedIssue = interaction.options.getInteger('sayi');
+      const archives = await client.gazette.getArchiveList(interaction.guildId, 25);
+      if (archives.length === 0) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '📚 Arşiv Henüz Boş',
+              description: 'Henüz yayınlanıp arşivlenmiş bir VisoGazete sayısı bulunmuyor.',
+              color: UI_COLORS.amber,
+            }),
+            true,
+          ),
+        );
+        return;
+      }
+
+      const foundIdx =
+        requestedIssue !== null ? archives.findIndex((a) => a.issueNumber === requestedIssue) : 0;
+      if (foundIdx === -1) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '⚠️ Sayı Bulunamadı',
+              description: `Arşivde **Sayı #${requestedIssue}** kaydı bulunamadı.`,
+              color: UI_COLORS.rose,
+            }),
+            true,
+          ),
+        );
+        return;
+      }
+
+      const selected = archives[foundIdx]!;
+      const userIds = selected.awards.flatMap((a) =>
+        a.secondaryUserId ? [a.primaryUserId, a.secondaryUserId] : [a.primaryUserId],
+      );
+      const displayNames = await resolveDisplayNames(client, interaction.guild, userIds);
+      await interaction.reply(
+        v2Payload(
+          buildGazetteArchiveCard({
+            archive: selected,
+            index: foundIdx,
+            total: archives.length,
+            displayNames,
           }),
           true,
         ),

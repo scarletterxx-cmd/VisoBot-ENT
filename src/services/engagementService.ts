@@ -10,6 +10,7 @@ import type {
   RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
+  RoomPreset,
   SpendPointsResult,
   UserProfile,
 } from '../db/types.js';
@@ -96,6 +97,14 @@ export class EngagementService {
       weeklyRoleId: null,
       weeklyRewardPoints: ECONOMY_CONFIG.weeklyChampions.defaultRewardPoints,
       lastWeeklySummaryWeek: null,
+      auditLogChannelId: null,
+      shopDiscountPercent: 0,
+      shopDiscountCategory: null,
+      shopDiscountEndsAt: null,
+      eventQuietHoursEnabled: true,
+      eventQuietStartHour: 0,
+      eventQuietEndHour: 8,
+      eventRequireActivity: true,
     };
   }
 
@@ -194,6 +203,21 @@ export class EngagementService {
         patch.lastWeeklySummaryWeek === undefined
           ? current.lastWeeklySummaryWeek
           : patch.lastWeeklySummaryWeek,
+      auditLogChannelId:
+        patch.auditLogChannelId === undefined ? current.auditLogChannelId : patch.auditLogChannelId,
+      shopDiscountPercent: patch.shopDiscountPercent ?? current.shopDiscountPercent,
+      shopDiscountCategory:
+        patch.shopDiscountCategory === undefined
+          ? current.shopDiscountCategory
+          : patch.shopDiscountCategory,
+      shopDiscountEndsAt:
+        patch.shopDiscountEndsAt === undefined
+          ? current.shopDiscountEndsAt
+          : patch.shopDiscountEndsAt,
+      eventQuietHoursEnabled: patch.eventQuietHoursEnabled ?? current.eventQuietHoursEnabled,
+      eventQuietStartHour: patch.eventQuietStartHour ?? current.eventQuietStartHour,
+      eventQuietEndHour: patch.eventQuietEndHour ?? current.eventQuietEndHour,
+      eventRequireActivity: patch.eventRequireActivity ?? current.eventRequireActivity,
     };
 
     await this.repo.upsertGuildSettings(next, this.now());
@@ -217,6 +241,10 @@ export class EngagementService {
         repCardMessage: null,
         repCardImageUrl: null,
         repCardImageData: null,
+        repCardColorHex: null,
+        dailyReminderOptIn: false,
+        lastDailyReminderDay: null,
+        roomPreset: null,
       };
     }
     return user;
@@ -229,6 +257,7 @@ export class EngagementService {
       repCardMessage?: string | null;
       repCardImageUrl?: string | null;
       repCardImageData?: string | null;
+      repCardColorHex?: string | null;
     },
   ): Promise<UserProfile> {
     const sanitizedPatch = {
@@ -241,9 +270,31 @@ export class EngagementService {
         : {}),
       ...(patch.repCardImageUrl !== undefined ? { repCardImageUrl: patch.repCardImageUrl } : {}),
       ...(patch.repCardImageData !== undefined ? { repCardImageData: patch.repCardImageData } : {}),
+      ...(patch.repCardColorHex !== undefined ? { repCardColorHex: patch.repCardColorHex } : {}),
     };
 
     return this.repo.updateRepCard(guildId, userId, sanitizedPatch, this.now());
+  }
+
+  updateUserPreferences(
+    guildId: string,
+    userId: string,
+    patch: {
+      dailyReminderOptIn?: boolean;
+      lastDailyReminderDay?: string | null;
+      roomPreset?: RoomPreset | null;
+    },
+  ): Promise<UserProfile> {
+    return this.repo.updateUserPreferences(guildId, userId, patch, this.now());
+  }
+
+  getDailyReminderCandidates(minStreak = 3): Promise<UserProfile[]> {
+    const today = getCalendarDay(this.now(), this.timeZone);
+    return this.repo.getDailyReminderCandidates(today, minStreak);
+  }
+
+  getTodayKey(): string {
+    return getCalendarDay(this.now(), this.timeZone);
   }
 
   recordVoiceMinutes(params: {

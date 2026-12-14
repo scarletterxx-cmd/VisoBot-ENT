@@ -187,5 +187,10 @@ describe('GazetteService (Haftalık VisoGazete)', () => {
     const updatedCfg = await gazette.getConfig(GUILD_ID);
     expect(updatedCfg.issueNumber).toBe(1);
     expect(updatedCfg.customStories).toHaveLength(0);
+
+    const archive = await gazette.getArchiveList(GUILD_ID);
+    expect(archive).toHaveLength(1);
+    expect(archive[0]?.issueNumber).toBe(1);
+    expect(archive[0]?.paperName).toBe('ENT Magazin');
   });
 });

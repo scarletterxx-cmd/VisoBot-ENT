@@ -62,6 +62,20 @@ export interface GuildSettings {
   weeklyRoleId: string | null;
   weeklyRewardPoints: number;
   lastWeeklySummaryWeek: string | null;
+  auditLogChannelId: string | null;
+  shopDiscountPercent: number;
+  shopDiscountCategory: 'all' | ShopCategory | null;
+  shopDiscountEndsAt: number | null;
+  eventQuietHoursEnabled: boolean;
+  eventQuietStartHour: number;
+  eventQuietEndHour: number;
+  eventRequireActivity: boolean;
+}
+
+export interface RoomPreset {
+  channelName: string;
+  userLimit: number;
+  moderatorUserIds: string[];
 }
 
 export interface UserProfile {
@@ -78,6 +92,10 @@ export interface UserProfile {
   repCardMessage: string | null;
   repCardImageUrl: string | null;
   repCardImageData: string | null;
+  repCardColorHex: string | null;
+  dailyReminderOptIn: boolean;
+  lastDailyReminderDay: string | null;
+  roomPreset: RoomPreset | null;
 }
 
 export interface RecordVoiceActivityResult {
@@ -178,6 +196,7 @@ export interface PrivateRoom {
   moderatorUserIds: string[];
   controlMessageId: string | null;
   expiresAt: number;
+  expiryWarned: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -208,6 +227,8 @@ export interface UserPurchase {
   permKey: ChatPermKey | null;
   expiresAt: number | null;
   active: boolean;
+  autoRenew: boolean;
+  expiryWarnedAt: number | null;
   createdAt: number;
 }
 
@@ -257,6 +278,41 @@ export interface GazetteCustomStory {
   body: string;
   authorId: string;
   createdAt: number;
+}
+
+export interface GazetteArchivedAward {
+  category: GazetteCategoryKey;
+  emoji: string;
+  title: string;
+  headline: string;
+  primaryUserId: string;
+  secondaryUserId?: string;
+}
+
+export interface GazetteArchivedSummary {
+  totalMessages: number;
+  totalNightMessages: number;
+  totalReps: number;
+  totalStarboards: number;
+  activeMembers: number;
+  longestSessionMinutes: number;
+}
+
+export interface GazetteArchivedEdition {
+  guildId: string;
+  issueNumber: number;
+  weekKey: string;
+  paperName: string;
+  subtitle: string;
+  accentColorHex: string;
+  tone: GazetteTone;
+  bannerUrl: string | null;
+  footerText: string | null;
+  showServerStats: boolean;
+  awards: GazetteArchivedAward[];
+  summary: GazetteArchivedSummary;
+  customStories: GazetteCustomStory[];
+  publishedAt: number;
 }
 
 export interface GazetteConfig {

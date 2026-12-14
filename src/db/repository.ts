@@ -3,6 +3,7 @@ import type {
   BlindBuddyConfig,
   BlindBuddyWeekState,
   ClaimDailyOutcome,
+  GazetteArchivedEdition,
   GazetteConfig,
   GazettePairMetrics,
   GazetteUserMetrics,
@@ -15,6 +16,7 @@ import type {
   RecordVoiceActivityResult,
   RepLogEntry,
   RepSource,
+  RoomPreset,
   ShopItem,
   SpendPointsResult,
   StarboardEntry,
@@ -41,9 +43,21 @@ export interface BotRepository {
       repCardMessage?: string | null;
       repCardImageUrl?: string | null;
       repCardImageData?: string | null;
+      repCardColorHex?: string | null;
     },
     timestamp: number,
   ): Promise<UserProfile>;
+  updateUserPreferences(
+    guildId: string,
+    userId: string,
+    patch: {
+      dailyReminderOptIn?: boolean;
+      lastDailyReminderDay?: string | null;
+      roomPreset?: RoomPreset | null;
+    },
+    timestamp: number,
+  ): Promise<UserProfile>;
+  getDailyReminderCandidates(today: string, minStreak: number): Promise<UserProfile[]>;
   recordVoiceMinutes(params: {
     guildId: string;
     userId: string;
@@ -134,6 +148,10 @@ export interface BotRepository {
   getAllExpirableActivePurchases(): Promise<UserPurchase[]>;
   createPurchase(purchase: Omit<UserPurchase, 'id'>): Promise<UserPurchase>;
   extendPurchase(id: string, expiresAt: number): Promise<void>;
+  updatePurchaseMeta(
+    id: string,
+    patch: { autoRenew?: boolean; expiryWarnedAt?: number | null },
+  ): Promise<void>;
   deactivatePurchase(id: string): Promise<void>;
 
   // Starboard
@@ -196,6 +214,8 @@ export interface BotRepository {
     weekKey: string,
     limit: number,
   ): Promise<GazettePairMetrics[]>;
+  saveGazetteArchive(edition: GazetteArchivedEdition): Promise<void>;
+  getGazetteArchiveList(guildId: string, limit?: number): Promise<GazetteArchivedEdition[]>;
 
   // Blind Buddy (Haftalık Rastgele Eşleşme)
   getBlindBuddyConfig(guildId: string): Promise<BlindBuddyConfig | null>;

@@ -7,6 +7,8 @@ import { logger } from '../utils/logger.js';
 import { rescheduleGuildNumberGuess } from '../utils/numberGuessDispatcher.js';
 import { buildRoomInfoGuideCard } from '../utils/roomUi.js';
 import { syncPublicShopMessage } from '../utils/shopShowcase.js';
+import { getZonedWeekContext } from '../utils/time.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
 
 const PRESENCE_ROTATION = [
   '/yardım • VisoPuan & Localar',
@@ -70,6 +72,51 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
     client.gazette.start(client);
     client.blindBuddy.start(client);
     client.vibeCheck.start(client);
+
+    // #8 Opt-in Daily Streak Reminder (checks every 15 min, fires after 21:30 Europe/Istanbul)
+    const runDailyStreakReminderSweep = async () => {
+      try {
+        const { hour, minute } = getZonedWeekContext(Date.now(), 'Europe/Istanbul');
+        if (hour < 21 || (hour === 21 && minute < 30)) return;
+
+        const today = client.engagement.getTodayKey();
+        const candidates = await client.engagement.getDailyReminderCandidates(3);
+        for (const candidate of candidates) {
+          await client.engagement.updateUserPreferences(candidate.guildId, candidate.userId, {
+            lastDailyReminderDay: today,
+          });
+          const [guild, user] = await Promise.all([
+            client.guilds.fetch(candidate.guildId).catch(() => null),
+            client.users.fetch(candidate.userId).catch(() => null),
+          ]);
+          if (!user) continue;
+
+          await user
+            .send(
+              v2Payload(
+                buildInfoCard({
+                  title: '🔥 Günlük Serin Kırılmak Üzere!',
+                  description: [
+                    `**${guild?.name ?? 'Sunucu'}** içindeki **${candidate.streakCount} günlük** serini korumak için gece yarısından önce \`/günlük\` almayı unutma!`,
+                    '-# Bu hatırlatmayı kapatmak istersen `/günlük` kartındaki 🔔 butonuna tıklayabilirsin.',
+                  ].join('\n'),
+                  color: UI_COLORS.amber,
+                }),
+              ),
+            )
+            .catch(() => {});
+        }
+      } catch (err) {
+        logger.debug({ err }, 'Daily streak reminder sweep failed');
+      }
+    };
+    setInterval(
+      () => {
+        void runDailyStreakReminderSweep();
+      },
+      15 * 60 * 1000,
+    ).unref();
+    void runDailyStreakReminderSweep();
 
     for (const settings of await client.engagement.getAllGuildSettings()) {
       await rescheduleGuildNumberGuess(client, settings.guildId);

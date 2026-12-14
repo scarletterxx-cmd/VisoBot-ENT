@@ -107,9 +107,17 @@ export interface BuildRepCardParams {
   repCardMessage?: string | null;
   repCardImageUrl?: string | null;
   repCardImageData?: string | null;
+  repCardColorHex?: string | null;
   sourceLabel?: string;
   includeProfileButton?: boolean;
   isPreview?: boolean;
+}
+
+function resolveAccentColorHex(hex: string | null | undefined, fallback: number): number {
+  if (!hex) return fallback;
+  const clean = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
+  return Number.parseInt(clean, 16);
 }
 
 const DATA_URI_PATTERN = /^data:image\/(png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=]+)$/i;
@@ -178,7 +186,9 @@ export function buildRepCard(
         `<@${params.toUserId}>, <@${params.fromUserId}> tarafından takdir edildi!`,
       ];
 
-  const container = new ContainerBuilder().setAccentColor(UI_COLORS.gold);
+  const container = new ContainerBuilder().setAccentColor(
+    resolveAccentColorHex(params.repCardColorHex, UI_COLORS.gold),
+  );
 
   if (params.toAvatarUrl && hasCustomImage) {
     container.addSectionComponents(
@@ -273,6 +283,7 @@ export function buildDailyCard(params: {
   newStreak: number;
   bestStreak: number;
   totalVisoPoints: number;
+  dailyReminderOptIn?: boolean;
 }): ContainerBuilder {
   const interval = ECONOMY_CONFIG.daily.milestoneIntervalDays;
   const cycleProgress = params.newStreak % interval === 0 ? interval : params.newStreak % interval;
@@ -347,6 +358,13 @@ export function buildDailyCard(params: {
           .setLabel('Günün Vibe Check’i')
           .setEmoji('🌡️')
           .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('daily:toggle_reminder')
+          .setLabel(
+            params.dailyReminderOptIn ? 'Seri Hatırlatıcı: Açık' : 'Seri Hatırlatıcı: Kapalı',
+          )
+          .setEmoji('🔔')
+          .setStyle(params.dailyReminderOptIn ? ButtonStyle.Success : ButtonStyle.Secondary),
       ),
     );
 
@@ -357,6 +375,7 @@ export function buildDailyAlreadyClaimedCard(params: {
   streakCount: number;
   remainingMs: number;
   remainingLabel: string;
+  dailyReminderOptIn?: boolean;
 }): ContainerBuilder {
   const readyUnix = Math.floor((Date.now() + params.remainingMs) / 1000);
   return new ContainerBuilder()
@@ -385,6 +404,13 @@ export function buildDailyAlreadyClaimedCard(params: {
           .setLabel("Günün Vibe Check'i")
           .setEmoji('🌡️')
           .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('daily:toggle_reminder')
+          .setLabel(
+            params.dailyReminderOptIn ? 'Seri Hatırlatıcı: Açık' : 'Seri Hatırlatıcı: Kapalı',
+          )
+          .setEmoji('🔔')
+          .setStyle(params.dailyReminderOptIn ? ButtonStyle.Success : ButtonStyle.Secondary),
       ),
     );
 }
@@ -397,6 +423,8 @@ function getRankAccentColor(repCount: number): number {
   return UI_COLORS.emerald;
 }
 
+export type PointsFilter = 'all' | 'in' | 'out';
+
 export function buildProfileCard(params: {
   username: string;
   avatarUrl: string;
@@ -407,6 +435,10 @@ export function buildProfileCard(params: {
   activeTab: 'reps' | 'points';
   displayNames?: Record<string, string>;
   repCooldownInfo?: string;
+  badgeRibbon?: string;
+  activePerksLines?: string[];
+  pointsFilter?: PointsFilter;
+  pointsPage?: number;
 }): ContainerBuilder {
   const rank = getRepRank(params.profile.repCount);
   const nextRank = getNextRepRank(params.profile.repCount);
@@ -467,6 +499,14 @@ export function buildProfileCard(params: {
     statsLines.push(`> 🏅 **Takdir Rozetleri:** ${tagSummary}`);
   }
 
+  if (params.badgeRibbon) {
+    statsLines.push(`> 🎖️ **Başarım Rozetleri:** ${params.badgeRibbon}`);
+  }
+
+  if (params.activePerksLines && params.activePerksLines.length > 0) {
+    statsLines.push(`> 🎟️ **Aktif Ayrıcalıklar:** ${params.activePerksLines.join('  •  ')}`);
+  }
+
   if (params.profile.repCardMessage) {
     statsLines.push(`> 💬 *"${params.profile.repCardMessage}"*`);
   }
@@ -502,19 +542,62 @@ export function buildProfileCard(params: {
       new TextDisplayBuilder().setContent(`**📋 Son Alınan Repler**\n${repLines.join('\n')}`),
     );
   } else {
+    const filter: PointsFilter = params.pointsFilter ?? 'all';
+    const filtered = params.recentTransactions.filter((tx) => {
+      if (filter === 'in') return tx.amount > 0;
+      if (filter === 'out') return tx.amount < 0;
+      return true;
+    });
+    const pageSize = 6;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const currentPage = Math.max(0, Math.min(params.pointsPage ?? 0, totalPages - 1));
+    const pageItems = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+    const filterBadge =
+      filter === 'in' ? '🟢 Sadece Gelir' : filter === 'out' ? '🔴 Sadece Gider' : '📊 Tümü';
     const txLines =
-      params.recentTransactions.length > 0
-        ? params.recentTransactions.map((tx) => {
+      pageItems.length > 0
+        ? pageItems.map((tx) => {
             const unix = Math.floor(tx.createdAt / 1000);
             const icon = tx.amount >= 0 ? '🟢' : '🔴';
             const sign = tx.amount >= 0 ? `+${tx.amount}` : `${tx.amount}`;
             return `> ${icon} \`${sign} ${ECONOMY_CONFIG.currencyName}\` — ${formatTransactionReason(tx.reason, params.displayNames)} • <t:${unix}:R>`;
           })
-        : [`-# Henüz ${ECONOMY_CONFIG.currencyName} hareketi yok.`];
+        : [`-# Bu filtrede ${ECONOMY_CONFIG.currencyName} hareketi bulunamadı.`];
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `**💎 Son ${ECONOMY_CONFIG.currencyName} Hareketleri**\n${txLines.join('\n')}`,
+        `**💎 ${ECONOMY_CONFIG.currencyName} Hareketleri** *(${filterBadge} • Sayfa ${currentPage + 1}/${totalPages})*\n${txLines.join('\n')}`,
+      ),
+    );
+
+    const nextFilter: PointsFilter = filter === 'all' ? 'in' : filter === 'in' ? 'out' : 'all';
+    const filterBtnLabel =
+      filter === 'all' ? 'Filtre: Tümü' : filter === 'in' ? 'Filtre: Gelir' : 'Filtre: Gider';
+
+    container.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(
+            `profil:${params.profile.userId}:points:${filter}:${Math.max(0, currentPage - 1)}:prev`,
+          )
+          .setLabel('Önceki')
+          .setEmoji('◀️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(currentPage <= 0),
+        new ButtonBuilder()
+          .setCustomId(`profil:${params.profile.userId}:points:${nextFilter}:0:filter`)
+          .setLabel(filterBtnLabel)
+          .setEmoji('🔍')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(
+            `profil:${params.profile.userId}:points:${filter}:${Math.min(totalPages - 1, currentPage + 1)}:next`,
+          )
+          .setLabel('Sonraki')
+          .setEmoji('▶️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(currentPage >= totalPages - 1),
       ),
     );
   }
@@ -589,6 +672,9 @@ function formatTransactionReason(reason: string, displayNames?: Record<string, s
   }
   if (reason === 'event_bilgi') {
     return 'Bilgi Yarışması Etkinliği';
+  }
+  if (reason === 'event_combo') {
+    return '🔥 Etkinlik Galibiyet Serisi Bonusu';
   }
   if (reason === 'server_boost') {
     return 'Sunucu Boost Ödülü';

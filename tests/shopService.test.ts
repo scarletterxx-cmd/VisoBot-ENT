@@ -4,7 +4,7 @@ import { buildDefaultShopItems, KNOWN_GUILD_DEFAULTS } from '../src/config/shopC
 import { createDatabase } from '../src/db/database.js';
 import { SqliteRepository } from '../src/db/sqliteRepository.js';
 import { EngagementService } from '../src/services/engagementService.js';
-import { ShopService } from '../src/services/shopService.js';
+import { getEffectiveShopPrice, ShopService } from '../src/services/shopService.js';
 
 const GUILD_ID = KNOWN_GUILD_DEFAULTS.guildId;
 const MAIN_CHAT_ID = KNOWN_GUILD_DEFAULTS.mainChatChannelId;
@@ -186,5 +186,49 @@ describe('ShopService', () => {
     expect(starItem?.durationDays).toBe(30);
     expect((await shop.getItem(GUILD_ID, 'perm_attach_files'))?.price).toBe(120);
     expect((await shop.getItem(GUILD_ID, 'perm_external_stickers'))?.price).toBe(100);
+  });
+
+  it('applies active shop discount campaigns and toggles auto-renew on timed purchases', async () => {
+    const { engagement, shop } = await setup();
+    const { guild } = createMockShopGuild();
+
+    const endsAt = Date.UTC(2026, 5, 2, 12, 0, 0);
+    const discountedSettings = await engagement.updateGuildSettings(GUILD_ID, {
+      shopDiscountPercent: 20,
+      shopDiscountCategory: 'color',
+      shopDiscountEndsAt: endsAt,
+    });
+
+    const colorItem = (await shop.getItem(GUILD_ID, 'color_derin_mor'))!;
+    const starItem = (await shop.getItem(GUILD_ID, 'role_visored_star'))!;
+    expect(
+      getEffectiveShopPrice(colorItem, discountedSettings, Date.UTC(2026, 5, 1, 12, 0, 0)),
+    ).toEqual({
+      finalPrice: 400,
+      originalPrice: 500,
+      discountPercent: 20,
+    });
+    expect(
+      getEffectiveShopPrice(starItem, discountedSettings, Date.UTC(2026, 5, 1, 12, 0, 0)),
+    ).toEqual({
+      finalPrice: 1000,
+      originalPrice: 1000,
+      discountPercent: 0,
+    });
+
+    await engagement.adjustTestStats(GUILD_ID, 'u1', { pointsDelta: 450 });
+    const bought = await shop.purchaseItem({ guild, userId: 'u1', itemKey: 'color_derin_mor' });
+    expect(bought.ok).toBe(true);
+    if (bought.ok) {
+      expect(bought.paidPrice).toBe(400);
+      expect(bought.newBalance).toBe(50);
+
+      const toggledOn = await shop.togglePurchaseAutoRenew(GUILD_ID, 'u1', bought.purchase.id);
+      expect(toggledOn.ok).toBe(true);
+      expect(toggledOn.autoRenew).toBe(true);
+
+      const active = await shop.getActivePurchaseByItem(GUILD_ID, 'u1', 'color_derin_mor');
+      expect(active?.autoRenew).toBe(true);
+    }
   });
 });

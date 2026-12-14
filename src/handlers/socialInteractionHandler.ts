@@ -1,4 +1,11 @@
-import { PermissionFlagsBits, type ButtonInteraction } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  escapeMarkdown,
+  PermissionFlagsBits,
+  type ButtonInteraction,
+} from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { VibeMoodKey } from '../db/types.js';
@@ -198,20 +205,51 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
         .join(' & ');
       const bar = buildProgressBar(myPair.progress, Math.max(1, myPair.target), 8);
 
+      const mineCard = buildInfoCard({
+        title: '🤝 Bu Haftaki Eşleşmen',
+        description: [
+          `> 👥 **Eşin:** ${partnerText}`,
+          `> 🎯 **Ortak Görev:** ${myPair.missionText}`,
+          `> 📊 **İlerleme:** ${
+            myPair.completed
+              ? `✅ Tamamlandı (+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName} otomatik verildi!)`
+              : `${bar} \`${myPair.progress}/${myPair.target} ${myPair.unit}\` *(bot otomatik takip ediyor)*`
+          }`,
+        ].join('\n'),
+        color: myPair.completed ? UI_COLORS.emerald : UI_COLORS.cyan,
+      });
+
+      if (!myPair.completed) {
+        mineCard.addActionRowComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`buddy:nudge:${weekKey}`)
+              .setLabel('Eşime Selam Gönder (Günde 1x)')
+              .setEmoji('👋')
+              .setStyle(ButtonStyle.Primary),
+          ),
+        );
+      }
+
+      await interaction.reply(v2Payload(mineCard, true));
+      return true;
+    }
+
+    if (action === 'nudge') {
+      const res = await client.blindBuddy.nudgePartner({
+        client,
+        guildId: interaction.guildId,
+        userId: interaction.user.id,
+        userDisplayName: escapeMarkdown(interaction.user.displayName),
+        weekKey,
+        fallbackChannelId: interaction.channelId,
+      });
       await interaction.reply(
         v2Payload(
           buildInfoCard({
-            title: '🤝 Bu Haftaki Eşleşmen',
-            description: [
-              `> 👥 **Eşin:** ${partnerText}`,
-              `> 🎯 **Ortak Görev:** ${myPair.missionText}`,
-              `> 📊 **İlerleme:** ${
-                myPair.completed
-                  ? `✅ Tamamlandı (+${config.rewardPoints} ${ECONOMY_CONFIG.currencyName} otomatik verildi!)`
-                  : `${bar} \`${myPair.progress}/${myPair.target} ${myPair.unit}\` *(bot otomatik takip ediyor)*`
-              }`,
-            ].join('\n'),
-            color: myPair.completed ? UI_COLORS.emerald : UI_COLORS.cyan,
+            title: res.ok ? '👋 Selam Gönderildi!' : '⏳ Hatırlatma Gönderilemedi',
+            description: res.message,
+            color: res.ok ? UI_COLORS.cyan : UI_COLORS.amber,
           }),
           true,
         ),

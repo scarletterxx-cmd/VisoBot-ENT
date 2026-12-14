@@ -69,6 +69,10 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
 
     if (guessOutcome.type === 'won') {
       void client.weekly.recordEventWin(message.guildId, message.author.id).catch(() => {});
+      const combo = await client.quickEvents.recordEventWinStreak(
+        message.guildId,
+        message.author.id,
+      );
       await message.react('🎉').catch(() => {});
       const winCard = buildNumberGuessWinCard({
         winnerId: message.author.id,
@@ -77,7 +81,9 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
         attempts: guessOutcome.attempts,
         elapsedMs: guessOutcome.elapsedMs,
         rewardPoints: guessOutcome.rewardPoints,
-        totalVisoPoints: guessOutcome.totalVisoPoints,
+        totalVisoPoints: combo.totalVisoPoints ?? guessOutcome.totalVisoPoints,
+        comboStreak: combo.streak,
+        comboBonus: combo.comboBonus,
       });
       await message.reply(v2Payload(winCard));
     } else if (guessOutcome.type === 'higher') {
@@ -97,6 +103,10 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
 
     if (quickOutcome.type === 'won') {
       void client.weekly.recordEventWin(message.guildId, message.author.id).catch(() => {});
+      const combo = await client.quickEvents.recordEventWinStreak(
+        message.guildId,
+        message.author.id,
+      );
       await message.react('🎉').catch(() => {});
       const winCard = buildQuickEventWinCard({
         eventType: quickOutcome.eventType,
@@ -106,13 +116,17 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
         attempts: quickOutcome.attempts,
         elapsedMs: quickOutcome.elapsedMs,
         rewardPoints: quickOutcome.rewardPoints,
-        totalVisoPoints: quickOutcome.totalVisoPoints,
+        totalVisoPoints: combo.totalVisoPoints ?? quickOutcome.totalVisoPoints,
+        comboStreak: combo.streak,
+        comboBonus: combo.comboBonus,
       });
       await message.reply(v2Payload(winCard));
     }
 
-    // 2. Happy Hour tracking & rewards
-    if (settings.happyHourEnabled) {
+    // 2. Happy Hour (Tatlı Saat) — only active in the configured main chat channel
+    const isMainChatForHappyHour =
+      settings.mainChatChannelId !== null && message.channelId === settings.mainChatChannelId;
+    if (settings.happyHourEnabled && isMainChatForHappyHour) {
       let startMessagePromise: Promise<Message | null> | null = null;
       const outcome = await client.happyHour.handleMessage({
         guildId: message.guildId,
@@ -245,6 +259,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       repCardMessage: recipientProfile.repCardMessage,
       repCardImageUrl: recipientProfile.repCardImageUrl,
       repCardImageData: recipientProfile.repCardImageData,
+      repCardColorHex: recipientProfile.repCardColorHex,
       sourceLabel: 'Yanıtla Rep • Kendi kartını /rep-kart ile özelleştirebilirsin',
       includeProfileButton: true,
     });
@@ -267,6 +282,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       repCardMessage: recipientProfile.repCardMessage,
       repCardImageUrl: recipientProfile.repCardImageUrl,
       repCardImageData: recipientProfile.repCardImageData,
+      repCardColorHex: recipientProfile.repCardColorHex,
       sourceChannelId: message.channelId,
       sourceLabel: 'Kaynak: Mesaj Yanıtı',
     });

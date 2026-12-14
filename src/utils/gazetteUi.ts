@@ -11,7 +11,7 @@ import {
   TextDisplayBuilder,
 } from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
-import type { GazetteConfig } from '../db/types.js';
+import type { GazetteArchivedEdition, GazetteConfig } from '../db/types.js';
 import {
   ALL_GAZETTE_CATEGORIES,
   GAZETTE_CATEGORY_META,
@@ -349,11 +349,119 @@ export function buildGazetteAdminPanelCard(config: GazetteConfig): ContainerBuil
           .setEmoji('🗞️')
           .setStyle(ButtonStyle.Success)
           .setDisabled(!config.channelId),
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:archive:0:open')
+          .setLabel('Arşiv (Admin)')
+          .setEmoji('📚')
+          .setStyle(ButtonStyle.Secondary),
       ),
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Detaylı düzenleme: `/gazete-ayar kimlik` · `/gazete-ayar takvim` · `/gazete-ayar kose` · `/gazete-ayar haber-ekle` · `/gazete-ayar yayinla`',
+        '-# Detaylı düzenleme: `/gazete-ayar kimlik` · `/gazete-ayar takvim` · `/gazete-ayar kose` · `/gazete-ayar haber-ekle` · `/gazete-ayar yayinla` · `/gazete-ayar arsiv`',
       ),
     );
+}
+
+export function buildGazetteArchiveCard(params: {
+  archive: GazetteArchivedEdition;
+  index: number;
+  total: number;
+  displayNames?: Record<string, string>;
+}): ContainerBuilder {
+  const { archive, index, total, displayNames } = params;
+  const toneMeta = GAZETTE_TONE_LABELS[archive.tone];
+  const publishedUnix = Math.floor(archive.publishedAt / 1000);
+
+  const formatHeadline = (headline: string): string => {
+    if (!displayNames) return headline;
+    return headline.replace(/<@(\d+)>/g, (_m, id: string) =>
+      displayNames[id] ? `**${displayNames[id]}**` : `Üye (${id.slice(-4)})`,
+    );
+  };
+
+  const container = new ContainerBuilder().setAccentColor(
+    hexToAccentNumber(archive.accentColorHex, UI_COLORS.gold),
+  );
+
+  container
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## 📚 ${archive.paperName} Arşivi • Sayı #${archive.issueNumber}`,
+          `*${archive.subtitle}*  •  \`${archive.weekKey}\`  •  ${toneMeta.emoji} ${toneMeta.label}`,
+          `> 📅 **Yayın Tarihi:** <t:${publishedUnix}:f>  •  📄 **Arşiv Kaydı:** \`${index + 1}/${total}\``,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep());
+
+  if (archive.awards.length > 0) {
+    const awardBlocks = archive.awards.map(
+      (award) => `**${award.emoji} ${award.title}**\n> ${formatHeadline(award.headline)}`,
+    );
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(awardBlocks.join('\n\n')),
+    );
+  } else {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent('Bu sayıda köşe ödülü kaydı bulunmuyor.'),
+    );
+  }
+
+  if (archive.customStories.length > 0) {
+    const storyLines = archive.customStories.map((story) => `• **${story.title}** — ${story.body}`);
+    container
+      .addSeparatorComponents(sep(false))
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent([`### ✍️ Özel Haberler`, ...storyLines].join('\n')),
+      );
+  }
+
+  if (archive.showServerStats) {
+    const longestText =
+      archive.summary.longestSessionMinutes > 0
+        ? formatMinutesTr(archive.summary.longestSessionMinutes)
+        : '—';
+    container
+      .addSeparatorComponents(sep(false))
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [
+            `**📊 Haftanın Sunucu Özeti**`,
+            `> 💬 Mesaj: \`${archive.summary.totalMessages}\`  •  🌙 Gece: \`${archive.summary.totalNightMessages}\`  •  ⭐ Rep: \`${archive.summary.totalReps}\``,
+            `> 🌟 Starboard: \`${archive.summary.totalStarboards}\`  •  👥 Aktif Üye: \`${archive.summary.activeMembers}\`  •  🎙️ En Uzun Ses: \`${longestText}\``,
+          ].join('\n'),
+        ),
+      );
+  }
+
+  const prevIdx = Math.max(0, index - 1);
+  const nextIdx = Math.min(total - 1, index + 1);
+
+  container
+    .addSeparatorComponents(sep(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`gazeteayar:archive:${prevIdx}:prev`)
+          .setLabel('Daha Yeni Sayı')
+          .setEmoji('◀️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(index <= 0),
+        new ButtonBuilder()
+          .setCustomId(`gazeteayar:archive:${nextIdx}:next`)
+          .setLabel('Daha Eski Sayı')
+          .setEmoji('▶️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(index >= total - 1),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Yalnızca yöneticilere özel VisoGazete arşivi • Yayınlanan tüm sayılar otomatik saklanır.',
+      ),
+    );
+
+  return container;
 }

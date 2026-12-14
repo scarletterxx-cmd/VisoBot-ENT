@@ -1,6 +1,7 @@
 import {
   ActionRowBuilder,
   ChannelType,
+  escapeMarkdown,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -18,21 +19,25 @@ import {
 import { ECONOMY_CONFIG, type RoomDurationDays } from '../config/economy.js';
 import {
   canManageRoom,
+  isRoomModerator,
   isRoomOwner,
   type PrivateRoom,
   type RoomActionResult,
 } from '../services/privateRoomService.js';
+import { dispatchAuditLog } from '../utils/auditLog.js';
+import { renderUserProfileCard } from '../utils/profileBuilder.js';
 import {
   buildRoomBanPickerCard,
   buildRoomControlPanel,
   buildRoomDeleteConfirmCard,
   buildRoomExtendCard,
+  buildRoomKickPickerCard,
+  buildRoomKnockPickerCard,
   buildRoomModeratorPickerCard,
   buildRoomShopCard,
   buildRoomUserSelectCard,
 } from '../utils/roomUi.js';
-import { buildInfoCard, buildProfileCard, UI_COLORS, v2Payload } from '../utils/ui.js';
-import { resolveDisplayNames } from '../utils/userNames.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
 
 async function replyRoomError(
   interaction:
@@ -62,6 +67,8 @@ const OWNER_ONLY_BUTTON_ACTIONS = new Set([
   'delete_confirm',
   'extend_menu',
   'extend_buy',
+  'save_preset',
+  'apply_preset',
 ]);
 const OWNER_ONLY_SELECT_ACTIONS = new Set(['mod_add', 'mod_remove', 'transfer']);
 
@@ -230,39 +237,24 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
     }
 
     if (action === 'profile') {
-      const [profile, recentReps, recentTransactions, tagCounts, settings] = await Promise.all([
-        client.engagement.getProfile(interaction.guildId, interaction.user.id),
-        client.engagement.getRecentRepLogs(interaction.guildId, interaction.user.id, 5),
-        client.engagement.getRecentPointTransactions(interaction.guildId, interaction.user.id, 6),
-        client.engagement.getRepTagCounts(interaction.guildId, interaction.user.id),
-        client.engagement.getGuildSettings(interaction.guildId),
-      ]);
-      const txGiverIds = recentTransactions
-        .filter((tx) => tx.reason.startsWith('rep_received:'))
-        .map((tx) => tx.reason.slice('rep_received:'.length));
-      const displayNames = await resolveDisplayNames(client, interaction.guild, [
-        ...recentReps.map((r) => r.fromUserId),
-        ...txGiverIds,
-      ]);
-      const readyAt = profile.lastRepGivenAt
-        ? profile.lastRepGivenAt + settings.repGiverCooldownMs
-        : 0;
-      const repCooldownInfo =
-        readyAt <= Date.now()
-          ? '✅ Hazır! (`/rep` veya `+1`)'
-          : `⏳ <t:${Math.floor(readyAt / 1000)}:R>`;
-      const card = buildProfileCard({
-        username: interaction.user.displayName,
-        avatarUrl: interaction.user.displayAvatarURL(),
-        profile,
-        recentReps,
-        recentTransactions,
-        tagCounts,
+      const card = await renderUserProfileCard({
+        client,
+        guild: interaction.guild,
+        guildId: interaction.guildId,
+        targetUser: interaction.user,
+        viewerUserId: interaction.user.id,
         activeTab: 'reps',
-        displayNames,
-        repCooldownInfo,
       });
       await interaction.reply(v2Payload(card, true));
+      return true;
+    }
+
+    if (action === 'knock') {
+      const allRooms = await client.rooms.getAllRooms();
+      const lockedRooms = allRooms.filter(
+        (r) => r.guildId === interaction.guildId && r.isLocked && !r.isHidden,
+      );
+      await interaction.reply(v2Payload(buildRoomKnockPickerCard(lockedRooms), true));
       return true;
     }
 
@@ -302,6 +294,11 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
 
     await interaction.editReply({
       components: [buildRoomControlPanel(finalRoom, avatarUrl)],
+    });
+    void dispatchAuditLog(client, interaction.guildId, {
+      title: '🎙️ Özel Oda Açıldı',
+      description: `<@${interaction.user.id}> üyesi **${days} günlük** <#${finalRoom.channelId}> (\`${finalRoom.channelName}\`) locasını açtı.`,
+      color: UI_COLORS.cyan,
     });
     return true;
   }
@@ -389,14 +386,19 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
   }
 
   if (action === 'kick') {
-    const card = buildRoomUserSelectCard({
-      title: '➖ Odadan Kullanıcı Çıkar',
-      description: 'Ses kanalından çıkarmak (ve özel iznini almak) istediğin üyeyi seç.',
-      customId: `oda-select:kick:${room.channelId}`,
-      placeholder: 'Çıkarılacak kullanıcıyı seç',
-      color: UI_COLORS.amber,
-    });
-    await interaction.reply(v2Payload(card, true));
+    const channel = await interaction.guild.channels.fetch(room.channelId).catch(() => null);
+    const actorIsOwner = isRoomOwner(room, interaction.user.id);
+    const inRoomMembers =
+      channel && channel.type === ChannelType.GuildVoice
+        ? [...channel.members.values()]
+            .filter((m) => {
+              if (m.user.bot || m.id === room.ownerId || m.id === interaction.user.id) return false;
+              if (!actorIsOwner && isRoomModerator(room, m.id)) return false;
+              return true;
+            })
+            .map((m) => ({ id: m.id, label: m.displayName }))
+        : [];
+    await interaction.reply(v2Payload(buildRoomKickPickerCard(room, inRoomMembers), true));
     return true;
   }
 
@@ -455,6 +457,105 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
     return true;
   }
 
+  if (action === 'save_preset') {
+    const preset = await client.rooms.saveRoomPreset(
+      interaction.guildId,
+      interaction.user.id,
+      room,
+    );
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: '💾 Loca Şablonu Kaydedildi!',
+          description: [
+            'Mevcut oda ayarların şablon olarak kaydedildi — ileride yeni bir loca açtığında **♻️ Şablon Yükle** ile tek tıkla geri yükleyebilirsin:',
+            `> 🏷️ **İsim:** \`${preset.channelName}\``,
+            `> 👥 **Limit:** \`${preset.userLimit === 0 ? 'Limitsiz' : `${preset.userLimit} kişi`}\``,
+            `> 🛡️ **Moderatör Sayısı:** \`${preset.moderatorUserIds.length}\``,
+          ].join('\n'),
+          color: UI_COLORS.emerald,
+        }),
+        true,
+      ),
+    );
+    return true;
+  }
+
+  if (action === 'apply_preset') {
+    const res = await client.rooms.applyRoomPreset(
+      interaction.guild,
+      room.channelId,
+      interaction.user.id,
+    );
+    await syncPanelsAfterMutation(
+      interaction,
+      res,
+      res.ok
+        ? `♻️ Kayıtlı loca şablonun yüklendi (**${res.room.channelName}**, limit: \`${res.room.userLimit === 0 ? 'Limitsiz' : res.room.userLimit}\`, \`${res.room.moderatorUserIds.length}\` moderatör)!`
+        : '',
+      { updateMessageInPlace: true },
+    );
+    return true;
+  }
+
+  if (action === 'knock_accept') {
+    const requesterId = parts[3];
+    if (!requesterId) return true;
+    const res = await client.rooms.allowUser(
+      interaction.guild,
+      room.channelId,
+      interaction.user.id,
+      requesterId,
+    );
+    if (!res.ok) {
+      await replyRoomError(interaction, res.message);
+      return true;
+    }
+
+    const owner = await client.users.fetch(res.room.ownerId).catch(() => null);
+    await refreshControlPanelMessage(client, res.room, owner?.displayAvatarURL());
+    await interaction.update({
+      components: [
+        buildInfoCard({
+          title: '✅ Kapı Açıldı!',
+          description: `<@${interaction.user.id}> isteği onayladı — <@${requesterId}> artık <#${room.channelId}> odasına katılabilir.`,
+          color: UI_COLORS.emerald,
+        }),
+      ],
+    });
+
+    const requesterUser = await client.users.fetch(requesterId).catch(() => null);
+    if (requesterUser) {
+      await requesterUser
+        .send(
+          v2Payload(
+            buildInfoCard({
+              title: '🚪 Kapın Açıldı!',
+              description: `**${interaction.guild.name}** sunucusundaki <#${room.channelId}> (\`${room.channelName}\`) locasına katılma isteğin kabul edildi! Artık odaya girebilirsin.`,
+              color: UI_COLORS.emerald,
+            }),
+          ),
+        )
+        .catch(() => {});
+    }
+    return true;
+  }
+
+  if (action === 'knock_reject') {
+    const requesterId = parts[3];
+    if (!requesterId) return true;
+    await interaction.update({
+      components: [
+        buildInfoCard({
+          title: '❌ İstek Reddedildi',
+          description: `<@${requesterId}> kullanıcısının katılma isteği <@${interaction.user.id}> tarafından reddedildi.`,
+          color: UI_COLORS.rose,
+        }),
+      ],
+    });
+    return true;
+  }
+
   if (action === 'extend_menu') {
     const [profile, settings] = await Promise.all([
       client.engagement.getProfile(interaction.guildId, interaction.user.id),
@@ -495,6 +596,11 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
         }),
       ],
     });
+    void dispatchAuditLog(client, interaction.guildId, {
+      title: '⏳ Özel Oda Süresi Uzatıldı',
+      description: `<@${interaction.user.id}> üyesi <#${res.room.channelId}> locasına **+${days} gün** ekledi.`,
+      color: UI_COLORS.emerald,
+    });
     return true;
   }
 
@@ -523,6 +629,11 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
         }),
       ],
     });
+    void dispatchAuditLog(client, interaction.guildId, {
+      title: '🗑️ Özel Oda Silindi',
+      description: `<@${interaction.user.id}> kendi \`${res.room.channelName}\` locasını sildi.`,
+      color: UI_COLORS.amber,
+    });
     return true;
   }
 
@@ -532,6 +643,29 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
 export async function handleRoomSelectMenu(
   interaction: UserSelectMenuInteraction | StringSelectMenuInteraction,
 ): Promise<boolean> {
+  if (interaction.customId === 'oda-knock:select') {
+    if (!interaction.inGuild() || !interaction.guild) return true;
+    const selectedChannelId = interaction.values[0];
+    if (!selectedChannelId) return true;
+    const client = interaction.client as VisoClient;
+    const res = await client.rooms.knockRoom({
+      guild: interaction.guild,
+      channelId: selectedChannelId,
+      requesterId: interaction.user.id,
+      requesterName: escapeMarkdown(interaction.user.displayName),
+    });
+    await interaction.update({
+      components: [
+        buildInfoCard({
+          title: res.ok ? '🚪 Kapı Çalındı!' : '⚠️ İstek Gönderilemedi',
+          description: res.message,
+          color: res.ok ? UI_COLORS.cyan : UI_COLORS.amber,
+        }),
+      ],
+    });
+    return true;
+  }
+
   const [namespace, action, channelId] = interaction.customId.split(':');
   if (namespace !== 'oda-select') return false;
 
@@ -560,7 +694,7 @@ export async function handleRoomSelectMenu(
     return true;
   }
 
-  if (action === 'kick') {
+  if (action === 'kick' || action === 'kick_live') {
     const res = await client.rooms.kickUser(
       interaction.guild,
       room.channelId,
@@ -647,6 +781,13 @@ export async function handleRoomSelectMenu(
       res,
       `Oda sahipliği <@${targetUserId}> kullanıcısına devredildi!`,
     );
+    if (res.ok) {
+      void dispatchAuditLog(client, interaction.guild.id, {
+        title: '👑 Özel Oda Devredildi',
+        description: `<@${interaction.user.id}> üyesi <#${res.room.channelId}> (\`${res.room.channelName}\`) locasını <@${targetUserId}> kullanıcısına devretti.`,
+        color: UI_COLORS.gold,
+      });
+    }
     return true;
   }
 

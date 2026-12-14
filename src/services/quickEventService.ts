@@ -82,7 +82,7 @@ export type QuickChatAnswerOutcome =
 export type TriviaClickOutcome =
   | { type: 'not_found' }
   | { type: 'already_tried' }
-  | { type: 'wrong' }
+  | { type: 'wrong'; round: ActiveTriviaRound }
   | {
       type: 'won';
       round: ActiveTriviaRound;
@@ -103,6 +103,7 @@ export class QuickEventService {
   private readonly activeRounds = new Map<string, ActiveQuickRound>();
   private readonly recentTriviaByGuild = new Map<string, number[]>();
   private readonly recentScrambleByGuild = new Map<string, number[]>();
+  private readonly winStreakByGuild = new Map<string, { userId: string; streak: number }>();
   private roundSeq = 0;
 
   constructor(
@@ -116,6 +117,28 @@ export class QuickEventService {
     this.now = options?.now ?? (() => Date.now());
     this.randomPick =
       options?.randomPick ?? ((min, maxInclusive) => randomInt(min, maxInclusive + 1));
+  }
+
+  async recordEventWinStreak(
+    guildId: string,
+    userId: string,
+  ): Promise<{ streak: number; comboBonus: number; totalVisoPoints?: number }> {
+    const prev = this.winStreakByGuild.get(guildId);
+    const streak = prev && prev.userId === userId ? prev.streak + 1 : 1;
+    this.winStreakByGuild.set(guildId, { userId, streak });
+
+    if (streak < 2) {
+      return { streak, comboBonus: 0 };
+    }
+
+    const comboBonus = streak >= 4 ? 5 : 3;
+    const totalVisoPoints = await this.engagement.awardBonusPoints(
+      guildId,
+      userId,
+      comboBonus,
+      'event_combo',
+    );
+    return { streak, comboBonus, totalVisoPoints };
   }
 
   getActiveRound(guildId: string): ActiveQuickRound | null {
@@ -386,7 +409,7 @@ export class QuickEventService {
     round.attempts += 1;
 
     if (params.choiceIndex !== round.correctIndex) {
-      return { type: 'wrong' };
+      return { type: 'wrong', round };
     }
 
     this.clearRoundTimers(round);
@@ -416,5 +439,6 @@ export class QuickEventService {
     this.activeRounds.clear();
     this.recentTriviaByGuild.clear();
     this.recentScrambleByGuild.clear();
+    this.winStreakByGuild.clear();
   }
 }

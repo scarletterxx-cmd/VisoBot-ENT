@@ -11,7 +11,12 @@ import {
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import { CUSTOM_ROLE_ITEM_KEY } from '../config/shopCatalog.js';
-import { downloadRoleIconBuffer, parseHexColor } from '../services/shopService.js';
+import {
+  downloadRoleIconBuffer,
+  getEffectiveShopPrice,
+  parseHexColor,
+} from '../services/shopService.js';
+import { dispatchAuditLog } from '../utils/auditLog.js';
 import {
   buildCustomRoleDeleteConfirmCard,
   buildCustomRoleStatusCard,
@@ -146,6 +151,7 @@ async function renderShopForUser(
     activePurchases,
     mainChatChannelId: settings.mainChatChannelId,
     activeTab: tab,
+    settings,
   });
 }
 
@@ -203,8 +209,14 @@ async function replyWithPurchaseOutcome(
     title: res.extended ? '⏳ Süre Uzatıldı!' : '✅ Satın Alma Başarılı!',
     description: [
       `${res.item.emoji} **${res.item.name}** ${expiryText}`,
-      `> 💎 **Harcanan:** \`${res.item.price} ${ECONOMY_CONFIG.currencyName}\`  •  **Kalan Bakiye:** \`${res.newBalance} ${ECONOMY_CONFIG.currencyName}\``,
+      `> 💎 **Harcanan:** \`${res.paidPrice} ${ECONOMY_CONFIG.currencyName}\`  •  **Kalan Bakiye:** \`${res.newBalance} ${ECONOMY_CONFIG.currencyName}\``,
     ].join('\n'),
+    color: UI_COLORS.emerald,
+  });
+
+  void dispatchAuditLog(client, interaction.guildId, {
+    title: res.extended ? '⏳ Mağaza Süre Uzatma' : '🛒 Mağaza Satın Alımı',
+    description: `<@${interaction.user.id}> üyesi ${res.item.emoji} **${res.item.name}** için \`${res.paidPrice} ${ECONOMY_CONFIG.currencyName}\` harcadı (Kalan: \`${res.newBalance} VP\`).`,
     color: UI_COLORS.emerald,
   });
 
@@ -231,13 +243,14 @@ export async function handleShopButton(interaction: ButtonInteraction): Promise<
 
   if (namespace === 'ozelrol') {
     if (action === 'status') {
-      const [purchase, item] = await Promise.all([
+      const [purchase, item, settings] = await Promise.all([
         client.shop.getActivePurchaseByItem(
           interaction.guildId,
           interaction.user.id,
           CUSTOM_ROLE_ITEM_KEY,
         ),
         client.shop.getItem(interaction.guildId, CUSTOM_ROLE_ITEM_KEY),
+        client.engagement.getGuildSettings(interaction.guildId),
       ]);
       if (!purchase || !purchase.roleId) {
         await interaction.reply(
@@ -264,6 +277,8 @@ export async function handleShopButton(interaction: ButtonInteraction): Promise<
           : null;
       const iconLabel = role?.unicodeEmoji ?? (role?.icon ? 'Özel Görsel ✅' : 'Yok');
 
+      const extendPrice = item ? getEffectiveShopPrice(item, settings).finalPrice : null;
+
       await interaction.reply(
         v2Payload(
           buildCustomRoleStatusCard({
@@ -272,7 +287,7 @@ export async function handleShopButton(interaction: ButtonInteraction): Promise<
             secondaryHex,
             iconLabel,
             expiresAt: purchase.expiresAt,
-            extendPrice: item?.price ?? null,
+            extendPrice,
           }),
           true,
         ),
@@ -359,6 +374,13 @@ export async function handleShopButton(interaction: ButtonInteraction): Promise<
     if (action === 'delete_confirm') {
       await interaction.deferUpdate();
       const res = await client.shop.deleteCustomRole(interaction.guild, interaction.user.id);
+      if (res.ok) {
+        void dispatchAuditLog(client, interaction.guildId, {
+          title: '🗑️ Kişisel Özel Rol Silindi',
+          description: `<@${interaction.user.id}> kendi kişisel özel rolünü sildi.`,
+          color: UI_COLORS.amber,
+        });
+      }
       await interaction.editReply({
         components: [
           buildInfoCard({
@@ -485,7 +507,7 @@ async function handleCustomRoleBuyButton(interaction: ButtonInteraction): Promis
     return;
   }
 
-  const [item, existing, profile] = await Promise.all([
+  const [item, existing, profile, settings] = await Promise.all([
     client.shop.getItem(interaction.guildId, CUSTOM_ROLE_ITEM_KEY),
     client.shop.getActivePurchaseByItem(
       interaction.guildId,
@@ -493,6 +515,7 @@ async function handleCustomRoleBuyButton(interaction: ButtonInteraction): Promis
       CUSTOM_ROLE_ITEM_KEY,
     ),
     client.engagement.getProfile(interaction.guildId, interaction.user.id),
+    client.engagement.getGuildSettings(interaction.guildId),
   ]);
 
   if (!item || !item.enabled) {
@@ -509,12 +532,13 @@ async function handleCustomRoleBuyButton(interaction: ButtonInteraction): Promis
     return;
   }
 
-  if (profile.visoPoints < item.price) {
+  const { finalPrice } = getEffectiveShopPrice(item, settings);
+  if (profile.visoPoints < finalPrice) {
     await interaction.reply(
       v2Payload(
         buildInfoCard({
           title: '💎 Yetersiz Bakiye',
-          description: `**${item.emoji} ${item.name}** için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Bakiyen: **${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}**.`,
+          description: `**${item.emoji} ${item.name}** için **${finalPrice} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Bakiyen: **${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}**.`,
           color: UI_COLORS.amber,
         }),
         true,
@@ -741,21 +765,62 @@ export async function handleShopModal(interaction: ModalSubmitInteraction): Prom
       }),
     ),
   );
+  void dispatchAuditLog(client, interaction.guildId, {
+    title: '👑 Kişisel Özel Rol Oluşturuldu',
+    description: `<@${interaction.user.id}> üyesi <@&${res.roleId}> (\`${name}\`) kişisel rolünü \`${res.paidPrice} ${ECONOMY_CONFIG.currencyName}\` karşılığında oluşturdu.`,
+    color: UI_COLORS.purple,
+  });
   return true;
 }
 
 export async function handleShopSelectMenu(
   interaction: StringSelectMenuInteraction,
 ): Promise<boolean> {
-  if (interaction.customId !== 'magaza-buy:select' && interaction.customId !== 'magaza-pub:color') {
+  if (
+    interaction.customId !== 'magaza-buy:select' &&
+    interaction.customId !== 'magaza-pub:color' &&
+    interaction.customId !== 'magaza:toggle_autorenew'
+  ) {
     return false;
   }
 
   if (!interaction.inGuild() || !interaction.guild || !interaction.guildId) return true;
-  const itemKey = interaction.values[0];
-  if (!itemKey) return true;
+  const selected = interaction.values[0];
+  if (!selected) return true;
+
+  if (interaction.customId === 'magaza:toggle_autorenew') {
+    const client = interaction.client as VisoClient;
+    const res = await client.shop.togglePurchaseAutoRenew(
+      interaction.guildId,
+      interaction.user.id,
+      selected,
+    );
+    const card = await renderShopForUser(
+      client,
+      interaction.guildId,
+      interaction.user.id,
+      interaction.user.displayAvatarURL(),
+      'inventory',
+    );
+    await interaction.update({ components: [card] });
+    await interaction.followUp(
+      v2Payload(
+        buildInfoCard({
+          title: res.ok
+            ? res.autoRenew
+              ? '🔄 Otomatik Yenileme Açıldı'
+              : '⏸️ Otomatik Yenileme Kapatıldı'
+            : '⚠️ İşlem Yapılamadı',
+          description: res.message,
+          color: res.ok ? UI_COLORS.emerald : UI_COLORS.amber,
+        }),
+        true,
+      ),
+    );
+    return true;
+  }
 
   const isPublic = interaction.customId === 'magaza-pub:color';
-  await replyWithPurchaseOutcome(interaction, itemKey, { updatePersonalCard: !isPublic });
+  await replyWithPurchaseOutcome(interaction, selected, { updatePersonalCard: !isPublic });
   return true;
 }

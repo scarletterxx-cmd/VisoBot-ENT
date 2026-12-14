@@ -1,10 +1,21 @@
-import { ChannelType, MessageFlags, SlashCommandBuilder, type Client } from 'discord.js';
+import {
+  ChannelType,
+  escapeMarkdown,
+  MessageFlags,
+  SlashCommandBuilder,
+  type Client,
+} from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import { ECONOMY_CONFIG, type RoomDurationDays } from '../../config/economy.js';
 import type { PrivateRoom } from '../../services/privateRoomService.js';
 import type { SlashCommand } from '../../types/command.js';
+import { dispatchAuditLog } from '../../utils/auditLog.js';
 import { logger } from '../../utils/logger.js';
-import { buildRoomControlPanel, buildRoomShopCard } from '../../utils/roomUi.js';
+import {
+  buildRoomControlPanel,
+  buildRoomKnockPickerCard,
+  buildRoomShopCard,
+} from '../../utils/roomUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export async function postControlPanelInRoomChannel(
@@ -100,6 +111,18 @@ export const odaCommand: SlashCommand = {
             )
             .setRequired(true),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('kapı-çal')
+        .setDescription('Kilitli bir özel locaya katılma isteği (kapı çalma) gönderir')
+        .addChannelOption((opt) =>
+          opt
+            .setName('oda')
+            .setDescription('Kapısını çalacağın kilitli ses odası (boş bırakırsan liste açılır)')
+            .addChannelTypes(ChannelType.GuildVoice)
+            .setRequired(false),
+        ),
     ),
   cooldown: 3,
   async execute(interaction) {
@@ -161,6 +184,11 @@ export const odaCommand: SlashCommand = {
         : result.room;
 
       await interaction.editReply(v2Payload(buildRoomControlPanel(finalRoom, avatarUrl)));
+      void dispatchAuditLog(client, interaction.guildId, {
+        title: '🎙️ Özel Oda Açıldı',
+        description: `<@${interaction.user.id}> üyesi **${duration} günlük** <#${finalRoom.channelId}> (\`${finalRoom.channelName}\`) locasını açtı.`,
+        color: UI_COLORS.cyan,
+      });
       return;
     }
 
@@ -240,6 +268,41 @@ export const odaCommand: SlashCommand = {
             avatarUrl,
             memberCount !== undefined ? { memberCount } : undefined,
           ),
+          true,
+        ),
+      );
+      void dispatchAuditLog(client, interaction.guildId, {
+        title: '⏳ Özel Oda Süresi Uzatıldı',
+        description: `<@${interaction.user.id}> üyesi <#${result.room.channelId}> locasına **+${days} gün** ekledi.`,
+        color: UI_COLORS.emerald,
+      });
+      return;
+    }
+
+    if (sub === 'kapı-çal') {
+      const targetChannel = interaction.options.getChannel('oda');
+      if (!targetChannel) {
+        const allRooms = await client.rooms.getAllRooms();
+        const lockedRooms = allRooms.filter(
+          (r) => r.guildId === interaction.guildId && r.isLocked && !r.isHidden,
+        );
+        await interaction.reply(v2Payload(buildRoomKnockPickerCard(lockedRooms), true));
+        return;
+      }
+
+      const res = await client.rooms.knockRoom({
+        guild: interaction.guild,
+        channelId: targetChannel.id,
+        requesterId: interaction.user.id,
+        requesterName: escapeMarkdown(interaction.user.displayName),
+      });
+      await interaction.reply(
+        v2Payload(
+          buildInfoCard({
+            title: res.ok ? '🚪 Kapı Çalındı!' : '⚠️ İstek Gönderilemedi',
+            description: res.message,
+            color: res.ok ? UI_COLORS.cyan : UI_COLORS.amber,
+          }),
           true,
         ),
       );

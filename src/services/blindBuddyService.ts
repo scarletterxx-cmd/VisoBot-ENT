@@ -4,8 +4,8 @@ import type { BotRepository } from '../db/repository.js';
 import type { BlindBuddyConfig, BlindBuddyPair, BlindBuddyWeekState } from '../db/types.js';
 import { buildBlindBuddyCard } from '../utils/communitySocialUi.js';
 import { logger } from '../utils/logger.js';
-import { getZonedWeekContext } from '../utils/time.js';
-import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
+import { formatDurationTr, getZonedWeekContext } from '../utils/time.js';
+import { buildInfoCard, buildProgressBar, UI_COLORS, v2Payload } from '../utils/ui.js';
 import { resolveDisplayNames } from '../utils/userNames.js';
 import type { EngagementService } from './engagementService.js';
 
@@ -117,6 +117,7 @@ export class BlindBuddyService {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly replyCooldowns = new Map<string, number>();
+  private readonly nudgeCooldowns = new Map<string, number>();
   private checkTimer: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
   private checkInFlight = false;
@@ -592,11 +593,87 @@ export class BlindBuddyService {
     }
   }
 
+  async nudgePartner(params: {
+    client: Client;
+    guildId: string;
+    userId: string;
+    userDisplayName: string;
+    weekKey?: string;
+    fallbackChannelId?: string | null;
+  }): Promise<{ ok: boolean; message: string }> {
+    const weekKey = params.weekKey ?? this.getCurrentWeekKey();
+    const [config, state, settings] = await Promise.all([
+      this.getConfig(params.guildId),
+      this.getWeekState(params.guildId, weekKey),
+      this.engagement.getGuildSettings(params.guildId),
+    ]);
+
+    const pair = state.pairs.find((p) => p.memberIds.includes(params.userId));
+    if (!pair) {
+      return { ok: false, message: 'Bu hafta aktif bir eşleşmen bulunmuyor.' };
+    }
+    if (pair.completed) {
+      return { ok: false, message: 'Ortak görevinizi zaten tamamladınız! 🎉' };
+    }
+
+    const cooldownMs = 24 * 60 * 60 * 1000;
+    const key = `${params.guildId}:${params.userId}`;
+    const last = this.nudgeCooldowns.get(key) ?? 0;
+    const nowMs = this.now();
+    if (nowMs - last < cooldownMs) {
+      return {
+        ok: false,
+        message: `Eşini günde en fazla 1 kez dürtebilirsin! Tekrar selam göndermek için **${formatDurationTr(cooldownMs - (nowMs - last))}** bekle.`,
+      };
+    }
+
+    const channelId = config.channelId ?? params.fallbackChannelId ?? settings.mainChatChannelId;
+    if (!channelId) {
+      return { ok: false, message: 'Selam göndermek için uygun bir metin kanalı bulunamadı.' };
+    }
+
+    const channel = await params.client.channels.fetch(channelId).catch(() => null);
+    if (!channel || !channel.isTextBased() || !('send' in channel)) {
+      return { ok: false, message: 'Eşleşme kanalına mesaj gönderilemedi.' };
+    }
+
+    const partnerIds = pair.memberIds.filter((id) => id !== params.userId);
+    const partnerMentions = partnerIds.map((id) => `<@${id}>`).join(' & ');
+    const bar = buildProgressBar(pair.progress, Math.max(1, pair.target), 8);
+
+    const card = buildInfoCard({
+      title: '👋 Eşinden Selam Var!',
+      description: [
+        `${partnerMentions}, **${params.userDisplayName}** bu haftaki ortak göreviniz için seni bekliyor!`,
+        `> 🎯 **Görev:** ${pair.missionText}`,
+        `> 📊 **İlerleme:** ${bar} \`${pair.progress}/${pair.target} ${pair.unit}\``,
+      ].join('\n'),
+      color: UI_COLORS.cyan,
+      footer: 'Haftalık Rastgele Eşleşme • Görev tamamlanınca ödüller otomatik verilir.',
+    });
+
+    try {
+      await channel.send({
+        ...v2Payload(card, false, { allowNotifications: true }),
+        allowedMentions: { parse: [], users: partnerIds },
+      });
+      this.nudgeCooldowns.set(key, nowMs);
+      return {
+        ok: true,
+        message: `👋 <#${channelId}> kanalında eşine nazik bir hatırlatma gönderildi!`,
+      };
+    } catch (err) {
+      logger.warn({ err, guildId: params.guildId, channelId }, 'Failed sending buddy nudge');
+      return { ok: false, message: 'Hatırlatma gönderilirken bir hata oluştu.' };
+    }
+  }
+
   dispose(): void {
     if (this.checkTimer) {
       clearInterval(this.checkTimer);
       this.checkTimer = null;
     }
     this.replyCooldowns.clear();
+    this.nudgeCooldowns.clear();
   }
 }

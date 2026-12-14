@@ -8,18 +8,68 @@ import {
   type RoleCreateOptions,
   type RoleEditOptions,
 } from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import { CUSTOM_ROLE_ITEM_KEY, KNOWN_GUILD_DEFAULTS } from '../config/shopCatalog.js';
 import type { BotRepository } from '../db/repository.js';
-import type { ChatPermKey, ShopCategory, ShopItem, UserPurchase } from '../db/types.js';
+import type {
+  ChatPermKey,
+  GuildSettings,
+  ShopCategory,
+  ShopItem,
+  UserPurchase,
+} from '../db/types.js';
+import { dispatchAuditLog } from '../utils/auditLog.js';
 import { logger } from '../utils/logger.js';
+import { syncPublicShopMessage } from '../utils/shopShowcase.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
 import type { EngagementService } from './engagementService.js';
 
 export type { ChatPermKey, ShopCategory, ShopItem, UserPurchase };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WARNING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MAINTENANCE_INTERVAL_MS = 15 * 60 * 1000;
 const MAX_TIMEOUT_MS = 2_000_000_000;
 const HEX_COLOR_RE = /^#?([0-9a-fA-F]{6})$/;
+
+export interface ActiveShopDiscount {
+  percent: number;
+  category: 'all' | ShopCategory;
+  endsAt: number | null;
+}
+
+export function getActiveShopDiscount(
+  settings: Pick<
+    GuildSettings,
+    'shopDiscountPercent' | 'shopDiscountCategory' | 'shopDiscountEndsAt'
+  >,
+  nowMs = Date.now(),
+): ActiveShopDiscount | null {
+  if (settings.shopDiscountPercent <= 0) return null;
+  if (settings.shopDiscountEndsAt !== null && settings.shopDiscountEndsAt <= nowMs) return null;
+  return {
+    percent: Math.min(80, Math.max(1, settings.shopDiscountPercent)),
+    category: settings.shopDiscountCategory ?? 'all',
+    endsAt: settings.shopDiscountEndsAt,
+  };
+}
+
+export function getEffectiveShopPrice(
+  item: Pick<ShopItem, 'price' | 'category'>,
+  settings: Pick<
+    GuildSettings,
+    'shopDiscountPercent' | 'shopDiscountCategory' | 'shopDiscountEndsAt'
+  >,
+  nowMs = Date.now(),
+): { finalPrice: number; originalPrice: number; discountPercent: number } {
+  const discount = getActiveShopDiscount(settings, nowMs);
+  if (!discount || (discount.category !== 'all' && discount.category !== item.category)) {
+    return { finalPrice: item.price, originalPrice: item.price, discountPercent: 0 };
+  }
+  const finalPrice = Math.max(1, Math.round((item.price * (100 - discount.percent)) / 100));
+  return { finalPrice, originalPrice: item.price, discountPercent: discount.percent };
+}
 
 export function parseHexColor(input: string): `#${string}` | null {
   const match = HEX_COLOR_RE.exec(input.trim());
@@ -83,6 +133,7 @@ export type CustomRoleOutcome =
       purchase: UserPurchase;
       extended: boolean;
       newBalance: number;
+      paidPrice: number;
       warnings: string[];
     }
   | {
@@ -109,6 +160,7 @@ export type PurchaseResult =
       purchase: UserPurchase;
       extended: boolean;
       newBalance: number;
+      paidPrice: number;
     }
   | {
       ok: false;
@@ -134,6 +186,7 @@ export class ShopService {
   private readonly engagement: EngagementService;
   private readonly now: () => number;
   private readonly expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
 
   constructor(
@@ -265,6 +318,37 @@ export class ShopService {
     return this.repo.getActivePurchaseByItem(guildId, userId, itemKey);
   }
 
+  async togglePurchaseAutoRenew(
+    guildId: string,
+    userId: string,
+    purchaseId: string,
+  ): Promise<{ ok: boolean; autoRenew?: boolean; message: string }> {
+    const purchase = await this.repo.getPurchaseById(purchaseId);
+    if (
+      !purchase ||
+      !purchase.active ||
+      purchase.guildId !== guildId ||
+      purchase.userId !== userId
+    ) {
+      return { ok: false, message: 'Bu aktif ürün kaydı bulunamadı.' };
+    }
+    if (purchase.expiresAt === null) {
+      return { ok: false, message: 'Kalıcı ürünlerde otomatik yenilemeye gerek yok.' };
+    }
+
+    const next = !purchase.autoRenew;
+    await this.repo.updatePurchaseMeta(purchase.id, { autoRenew: next });
+    const item = await this.getItem(guildId, purchase.itemKey);
+    const label = item ? `${item.emoji} **${item.name}**` : `\`${purchase.itemKey}\``;
+    return {
+      ok: true,
+      autoRenew: next,
+      message: next
+        ? `${label} için **🔄 Otomatik Yenileme** açıldı! Süre dolduğunda bakiyen yeterliyse otomatik uzatılacak.`
+        : `${label} için **Otomatik Yenileme** kapatıldı.`,
+    };
+  }
+
   private async deactivatePurchase(id: string): Promise<void> {
     const timer = this.expiryTimers.get(id);
     if (timer) {
@@ -305,6 +389,76 @@ export class ShopService {
   async expirePurchase(purchaseId: string): Promise<void> {
     const purchase = await this.repo.getPurchaseById(purchaseId);
     if (!purchase || !purchase.active) return;
+
+    // Attempt Auto-Renew before expiring (#12)
+    if (purchase.autoRenew && this.client) {
+      const guild = await this.client.guilds.fetch(purchase.guildId).catch(() => null);
+      if (guild) {
+        const renewRes =
+          purchase.category === 'custom_role'
+            ? await this.createOrExtendCustomRole({ guild, userId: purchase.userId })
+            : await this.purchaseItem({
+                guild,
+                userId: purchase.userId,
+                itemKey: purchase.itemKey,
+              });
+
+        if (renewRes.ok) {
+          const item = await this.getItem(purchase.guildId, purchase.itemKey);
+          const itemLabel = item ? `${item.emoji} **${item.name}**` : `\`${purchase.itemKey}\``;
+          const nextExpiry = renewRes.purchase.expiresAt
+            ? `<t:${Math.floor(renewRes.purchase.expiresAt / 1000)}:R>`
+            : '**Kalıcı**';
+
+          const user = await this.client.users.fetch(purchase.userId).catch(() => null);
+          if (user) {
+            await user
+              .send(
+                v2Payload(
+                  buildInfoCard({
+                    title: '🔄 Otomatik Yenileme Başarılı!',
+                    description: [
+                      `**${guild.name}** sunucusundaki ${itemLabel} ürünün otomatik olarak yenilendi!`,
+                      `> 💎 **Harcanan:** \`${renewRes.paidPrice} ${ECONOMY_CONFIG.currencyName}\`  •  **Kalan Bakiye:** \`${renewRes.newBalance} ${ECONOMY_CONFIG.currencyName}\``,
+                      `> ⏳ **Yeni Bitiş:** ${nextExpiry}`,
+                    ].join('\n'),
+                    color: UI_COLORS.emerald,
+                  }),
+                ),
+              )
+              .catch(() => {});
+          }
+
+          await dispatchAuditLog(this.client as VisoClient, purchase.guildId, {
+            title: '🔄 Mağaza Otomatik Yenileme',
+            description: `<@${purchase.userId}> üyesinin ${itemLabel} ürünü \`${renewRes.paidPrice} ${ECONOMY_CONFIG.currencyName}\` karşılığında otomatik yenilendi.`,
+            color: UI_COLORS.cyan,
+          });
+          return;
+        }
+
+        await this.repo.updatePurchaseMeta(purchase.id, { autoRenew: false });
+        const user = await this.client.users.fetch(purchase.userId).catch(() => null);
+        if (user) {
+          const item = await this.getItem(purchase.guildId, purchase.itemKey);
+          const itemLabel = item ? `${item.emoji} **${item.name}**` : `\`${purchase.itemKey}\``;
+          await user
+            .send(
+              v2Payload(
+                buildInfoCard({
+                  title: '⚠️ Otomatik Yenileme Yapılamadı',
+                  description: [
+                    `**${guild.name}** sunucusundaki ${itemLabel} ürününün süresi doldu ve otomatik yenilenemedi:`,
+                    `> ${renewRes.message}`,
+                  ].join('\n'),
+                  color: UI_COLORS.amber,
+                }),
+              ),
+            )
+            .catch(() => {});
+        }
+      }
+    }
 
     await this.deactivatePurchase(purchase.id);
 
@@ -354,6 +508,83 @@ export class ShopService {
     }
   }
 
+  async runMaintenanceSweep(): Promise<void> {
+    if (!this.client) return;
+    const nowMs = this.now();
+
+    // 1. 24-hour expiry DM warning (#11)
+    try {
+      const purchases = await this.repo.getAllExpirableActivePurchases();
+      for (const purchase of purchases) {
+        if (
+          purchase.expiresAt === null ||
+          purchase.expiryWarnedAt !== null ||
+          purchase.expiresAt <= nowMs ||
+          purchase.expiresAt - nowMs > WARNING_WINDOW_MS
+        ) {
+          continue;
+        }
+
+        await this.repo.updatePurchaseMeta(purchase.id, { expiryWarnedAt: nowMs });
+        const [guild, user, item] = await Promise.all([
+          this.client.guilds.fetch(purchase.guildId).catch(() => null),
+          this.client.users.fetch(purchase.userId).catch(() => null),
+          this.getItem(purchase.guildId, purchase.itemKey),
+        ]);
+        if (!user) continue;
+
+        const itemLabel = item ? `${item.emoji} **${item.name}**` : `\`${purchase.itemKey}\``;
+        const expiresUnix = Math.floor(purchase.expiresAt / 1000);
+        const autoNote = purchase.autoRenew
+          ? '> 🔄 **Otomatik Yenileme:** ✅ Açık (bakiyen yeterliyse süre dolunca otomatik yenilenir)'
+          : '> 💡 Süreyi uzatmak için sunucuda `/mağaza` veya `#mağaza` üzerinden tekrar satın alabilir, ya da **Envanterim** sekmesinden Oto-Yenile açabilirsin.';
+
+        await user
+          .send(
+            v2Payload(
+              buildInfoCard({
+                title: '⏳ Mağaza Ürünü Süre Uyarısı',
+                description: [
+                  `**${guild?.name ?? 'Sunucu'}** içindeki ${itemLabel} ürününün süresi <t:${expiresUnix}:R> doluyor!`,
+                  autoNote,
+                ].join('\n'),
+                color: UI_COLORS.amber,
+              }),
+            ),
+          )
+          .catch(() => {});
+      }
+    } catch (err) {
+      logger.debug({ err }, 'Error running shop 24h expiry warning sweep');
+    }
+
+    // 2. Expire ended shop discount campaigns (#13)
+    try {
+      const allSettings = await this.engagement.getAllGuildSettings();
+      for (const settings of allSettings) {
+        if (
+          settings.shopDiscountPercent > 0 &&
+          settings.shopDiscountEndsAt !== null &&
+          settings.shopDiscountEndsAt <= nowMs
+        ) {
+          await this.engagement.updateGuildSettings(settings.guildId, {
+            shopDiscountPercent: 0,
+            shopDiscountCategory: null,
+            shopDiscountEndsAt: null,
+          });
+          await syncPublicShopMessage(this.client as VisoClient, settings.guildId).catch(() => {});
+          await dispatchAuditLog(this.client as VisoClient, settings.guildId, {
+            title: '🏷️ Mağaza İndirim Kampanyası Sona Erdi',
+            description: `%${settings.shopDiscountPercent} indirim kampanyasının süresi doldu ve mağaza fiyatları normale döndü.`,
+            color: UI_COLORS.amber,
+          });
+        }
+      }
+    } catch (err) {
+      logger.debug({ err }, 'Error sweeping expired shop discounts');
+    }
+  }
+
   async syncPurchasesOnStartup(client: Client): Promise<void> {
     this.client = client;
     const activePurchases = await this.repo.getAllExpirableActivePurchases();
@@ -370,6 +601,13 @@ export class ShopService {
         scheduledCount += 1;
       }
     }
+
+    if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
+    this.maintenanceTimer = setInterval(() => {
+      void this.runMaintenanceSweep();
+    }, MAINTENANCE_INTERVAL_MS);
+    this.maintenanceTimer.unref();
+    void this.runMaintenanceSweep();
 
     logger.info({ scheduledCount, expiredCount }, 'Synchronized shop purchases on startup');
   }
@@ -451,16 +689,17 @@ export class ShopService {
       }
     }
 
+    const { finalPrice } = getEffectiveShopPrice(item, settings, this.now());
     const spend = await this.engagement.spendVisoPoints(
       guild.id,
       userId,
-      item.price,
+      finalPrice,
       `shop_purchase:${item.name}`,
     );
     if (!spend.ok) {
       return {
         ok: false,
-        message: `**${item.emoji} ${item.name}** için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Mevcut bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
+        message: `**${item.emoji} ${item.name}** için **${finalPrice} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Mevcut bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
       };
     }
 
@@ -496,7 +735,7 @@ export class ShopService {
       await this.engagement.refundVisoPoints(
         guild.id,
         userId,
-        item.price,
+        finalPrice,
         `shop_refund:${item.name}`,
       );
       return {
@@ -514,7 +753,7 @@ export class ShopService {
       const baseMs = Math.max(nowMs, existingPurchase.expiresAt ?? nowMs);
       const nextExpiresAt = baseMs + item.durationDays * DAY_MS;
       await this.repo.extendPurchase(existingPurchase.id, nextExpiresAt);
-      purchase = { ...existingPurchase, expiresAt: nextExpiresAt };
+      purchase = { ...existingPurchase, expiresAt: nextExpiresAt, expiryWarnedAt: null };
       extended = true;
     } else {
       const expiresAt = item.durationDays !== null ? nowMs + item.durationDays * DAY_MS : null;
@@ -528,6 +767,8 @@ export class ShopService {
         permKey: item.permKey,
         expiresAt,
         active: true,
+        autoRenew: false,
+        expiryWarnedAt: null,
         createdAt: nowMs,
       });
     }
@@ -540,6 +781,7 @@ export class ShopService {
       purchase,
       extended,
       newBalance: spend.newBalance,
+      paidPrice: finalPrice,
     };
   }
 
@@ -819,6 +1061,9 @@ export class ShopService {
       ? await guild.roles.fetch(existingPurchase.roleId).catch(() => null)
       : null;
 
+    const settings = await this.engagement.getGuildSettings(guild.id);
+    const { finalPrice } = getEffectiveShopPrice(item, settings, this.now());
+
     if (existingPurchase && existingRole) {
       if (item.durationDays === null) {
         return {
@@ -830,13 +1075,13 @@ export class ShopService {
       const spend = await this.engagement.spendVisoPoints(
         guild.id,
         userId,
-        item.price,
+        finalPrice,
         `shop_purchase:${item.name}`,
       );
       if (!spend.ok) {
         return {
           ok: false,
-          message: `Süreyi uzatmak için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
+          message: `Süreyi uzatmak için **${finalPrice} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
         };
       }
 
@@ -844,7 +1089,11 @@ export class ShopService {
       const baseMs = Math.max(nowMs, existingPurchase.expiresAt ?? nowMs);
       const nextExpiresAt = baseMs + item.durationDays * DAY_MS;
       await this.repo.extendPurchase(existingPurchase.id, nextExpiresAt);
-      const updatedPurchase: UserPurchase = { ...existingPurchase, expiresAt: nextExpiresAt };
+      const updatedPurchase: UserPurchase = {
+        ...existingPurchase,
+        expiresAt: nextExpiresAt,
+        expiryWarnedAt: null,
+      };
       this.scheduleExpiryTimer(updatedPurchase);
 
       return {
@@ -854,6 +1103,7 @@ export class ShopService {
         purchase: updatedPurchase,
         extended: true,
         newBalance: spend.newBalance,
+        paidPrice: finalPrice,
         warnings: [],
       };
     }
@@ -873,13 +1123,13 @@ export class ShopService {
     const spend = await this.engagement.spendVisoPoints(
       guild.id,
       userId,
-      item.price,
+      finalPrice,
       `shop_purchase:${item.name}`,
     );
     if (!spend.ok) {
       return {
         ok: false,
-        message: `**${item.emoji} ${item.name}** için **${item.price} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Mevcut bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
+        message: `**${item.emoji} ${item.name}** için **${finalPrice} ${ECONOMY_CONFIG.currencyName}** gerekiyor. Mevcut bakiyen: **${spend.currentBalance} ${ECONOMY_CONFIG.currencyName}**.`,
       };
     }
 
@@ -911,7 +1161,7 @@ export class ShopService {
       await this.engagement.refundVisoPoints(
         guild.id,
         userId,
-        item.price,
+        finalPrice,
         `shop_refund:${item.name}`,
       );
       return {
@@ -933,6 +1183,8 @@ export class ShopService {
       permKey: null,
       expiresAt,
       active: true,
+      autoRenew: false,
+      expiryWarnedAt: null,
       createdAt: nowMs,
     });
     this.scheduleExpiryTimer(purchase);
@@ -944,6 +1196,7 @@ export class ShopService {
       purchase,
       extended: false,
       newBalance: spend.newBalance,
+      paidPrice: finalPrice,
       warnings,
     };
   }
@@ -1040,6 +1293,10 @@ export class ShopService {
   }
 
   dispose(): void {
+    if (this.maintenanceTimer) {
+      clearInterval(this.maintenanceTimer);
+      this.maintenanceTimer = null;
+    }
     for (const timer of this.expiryTimers.values()) {
       clearTimeout(timer);
     }

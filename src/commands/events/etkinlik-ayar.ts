@@ -93,6 +93,39 @@ export const etkinlikAyarCommand: SlashCommand = {
               { name: '🎯 Yalnızca Sayı Tahmini', value: 'guess_only' },
             ),
         ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('koruma')
+        .setDescription('Sessiz saatler (00:00–08:00) ve ölü kanal korumasını ayarlar')
+        .addBooleanOption((opt) =>
+          opt
+            .setName('sessiz_saatler')
+            .setDescription('Gece sessiz saatlerde otomatik etkinlik dursun mu?')
+            .setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('baslangic_saat')
+            .setDescription('Sessiz saat başlangıcı (0-23 TR, varsayılan: 0)')
+            .setMinValue(0)
+            .setMaxValue(23)
+            .setRequired(false),
+        )
+        .addIntegerOption((opt) =>
+          opt
+            .setName('bitis_saat')
+            .setDescription('Sessiz saat bitişi (0-23 TR, varsayılan: 8)')
+            .setMinValue(0)
+            .setMaxValue(23)
+            .setRequired(false),
+        )
+        .addBooleanOption((opt) =>
+          opt
+            .setName('aktiflik_sarti')
+            .setDescription('Son mesaj botsa yeni otomatik etkinlik atlanılsın mı?')
+            .setRequired(false),
+        ),
     ),
   cooldown: 3,
   async execute(interaction) {
@@ -158,6 +191,23 @@ export const etkinlikAyarCommand: SlashCommand = {
         ...(reward !== null ? { guessRewardPoints: reward } : {}),
         ...(intervalMin !== null ? { guessIntervalMs: intervalMin * 60_000 } : {}),
         ...(resetRole ? { eventRoleId: null } : role ? { eventRoleId: role.id } : {}),
+      });
+      await rescheduleGuildNumberGuess(client, interaction.guildId);
+      await interaction.reply(v2Payload(buildEventConfigCard(updated), true));
+      return;
+    }
+
+    if (sub === 'koruma') {
+      const quietEnabled = interaction.options.getBoolean('sessiz_saatler');
+      const startHour = interaction.options.getInteger('baslangic_saat');
+      const endHour = interaction.options.getInteger('bitis_saat');
+      const requireActivity = interaction.options.getBoolean('aktiflik_sarti');
+
+      const updated = await client.engagement.updateGuildSettings(interaction.guildId, {
+        ...(quietEnabled !== null ? { eventQuietHoursEnabled: quietEnabled } : {}),
+        ...(startHour !== null ? { eventQuietStartHour: startHour } : {}),
+        ...(endHour !== null ? { eventQuietEndHour: endHour } : {}),
+        ...(requireActivity !== null ? { eventRequireActivity: requireActivity } : {}),
       });
       await rescheduleGuildNumberGuess(client, interaction.guildId);
       await interaction.reply(v2Payload(buildEventConfigCard(updated), true));

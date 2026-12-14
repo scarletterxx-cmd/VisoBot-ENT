@@ -1,8 +1,8 @@
 import { SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import type { SlashCommand } from '../../types/command.js';
-import { buildInfoCard, buildProfileCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
-import { resolveDisplayNames } from '../../utils/userNames.js';
+import { renderUserProfileCard } from '../../utils/profileBuilder.js';
+import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export const profilCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -35,44 +35,13 @@ export const profilCommand: SlashCommand = {
     }
 
     const client = interaction.client as VisoClient;
-    const [profile, recentReps, recentTransactions, tagCounts, settings] = await Promise.all([
-      client.engagement.getProfile(interaction.guildId, target.id),
-      client.engagement.getRecentRepLogs(interaction.guildId, target.id, 5),
-      client.engagement.getRecentPointTransactions(interaction.guildId, target.id, 6),
-      client.engagement.getRepTagCounts(interaction.guildId, target.id),
-      client.engagement.getGuildSettings(interaction.guildId),
-    ]);
-
-    const txGiverIds = recentTransactions
-      .filter((tx) => tx.reason.startsWith('rep_received:'))
-      .map((tx) => tx.reason.slice('rep_received:'.length));
-
-    const displayNames = await resolveDisplayNames(client, interaction.guild, [
-      ...recentReps.map((r) => r.fromUserId),
-      ...txGiverIds,
-    ]);
-
-    let repCooldownInfo: string | undefined;
-    if (target.id === interaction.user.id) {
-      const readyAt = profile.lastRepGivenAt
-        ? profile.lastRepGivenAt + settings.repGiverCooldownMs
-        : 0;
-      repCooldownInfo =
-        readyAt <= Date.now()
-          ? '✅ Hazır! (`/rep` veya `+1`)'
-          : `⏳ <t:${Math.floor(readyAt / 1000)}:R>`;
-    }
-
-    const card = buildProfileCard({
-      username: target.displayName,
-      avatarUrl: target.displayAvatarURL(),
-      profile,
-      recentReps,
-      recentTransactions,
-      tagCounts,
+    const card = await renderUserProfileCard({
+      client,
+      guild: interaction.guild,
+      guildId: interaction.guildId,
+      targetUser: target,
+      viewerUserId: interaction.user.id,
       activeTab: 'reps',
-      displayNames,
-      ...(repCooldownInfo ? { repCooldownInfo } : {}),
     });
 
     await interaction.reply(v2Payload(card));

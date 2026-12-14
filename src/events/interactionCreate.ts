@@ -29,6 +29,7 @@ import {
 } from '../handlers/shopInteractionHandler.js';
 import { handleSocialButton } from '../handlers/socialInteractionHandler.js';
 import type { LeaderboardCategory } from '../services/engagementService.js';
+import { parseHexColor } from '../services/shopService.js';
 import type { BotEvent } from '../types/command.js';
 import { buildVibeCheckCard } from '../utils/communitySocialUi.js';
 import {
@@ -42,14 +43,15 @@ import {
   launchRandomEventRound,
   rescheduleGuildNumberGuess,
 } from '../utils/numberGuessDispatcher.js';
+import { renderUserProfileCard } from '../utils/profileBuilder.js';
 import { buildShopCard } from '../utils/shopUi.js';
 import { buildStarboardConfigCard } from '../utils/starboardUi.js';
 import {
   buildInfoCard,
   buildLeaderboardCard,
-  buildProfileCard,
   buildRepCardPayload,
   buildRepConfigCard,
+  type PointsFilter,
   UI_COLORS,
   v2Payload,
 } from '../utils/ui.js';
@@ -84,7 +86,8 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
   }
 
   const client = interaction.client as VisoClient;
-  const [namespace, arg1, arg2] = interaction.customId.split(':');
+  const parts = interaction.customId.split(':');
+  const [namespace, arg1, arg2] = parts;
 
   if (namespace === 'yardim') {
     const isAdmin = Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
@@ -150,6 +153,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
         activePurchases,
         mainChatChannelId: settings.mainChatChannelId,
         activeTab: 'perks',
+        settings,
       });
       await interaction.reply(v2Payload(card, true));
       return;
@@ -166,7 +170,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
 
     if (arg1 === 'repcard_modal') {
       const profile = await client.engagement.getProfile(interaction.guildId, interaction.user.id);
-      const input = new TextInputBuilder()
+      const msgInput = new TextInputBuilder()
         .setCustomId('rep_card_message')
         .setLabel('Rep Kartı Mesajın (Kaldırmak için boş bırak)')
         .setPlaceholder('Örn: Her zaman yardıma hazırım! ✨')
@@ -174,15 +178,51 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
         .setMaxLength(ECONOMY_CONFIG.rep.maxCardMessageLength)
         .setRequired(false);
       if (profile.repCardMessage) {
-        input.setValue(profile.repCardMessage.slice(0, ECONOMY_CONFIG.rep.maxCardMessageLength));
+        msgInput.setValue(profile.repCardMessage.slice(0, ECONOMY_CONFIG.rep.maxCardMessageLength));
       }
+
+      const colorInput = new TextInputBuilder()
+        .setCustomId('rep_card_color')
+        .setLabel('Kart Şerit Rengi Hex (Boş = Varsayılan Altın)')
+        .setPlaceholder('#FF2E93')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(7)
+        .setRequired(false);
+      if (profile.repCardColorHex) {
+        colorInput.setValue(profile.repCardColorHex);
+      }
+
       const modal = new ModalBuilder()
         .setCustomId('repcard-modal:edit')
-        .setTitle('🎨 Rep Kartı Mesajını Düzenle')
-        .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+        .setTitle('🎨 Rep Kartını Düzenle')
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(msgInput),
+          new ActionRowBuilder<TextInputBuilder>().addComponents(colorInput),
+        );
       await interaction.showModal(modal);
       return;
     }
+    return;
+  }
+
+  if (namespace === 'daily' && arg1 === 'toggle_reminder') {
+    const profile = await client.engagement.getProfile(interaction.guildId, interaction.user.id);
+    const nextOptIn = !profile.dailyReminderOptIn;
+    await client.engagement.updateUserPreferences(interaction.guildId, interaction.user.id, {
+      dailyReminderOptIn: nextOptIn,
+    });
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: nextOptIn ? '🔔 Seri Hatırlatıcı Açıldı!' : '🔕 Seri Hatırlatıcı Kapatıldı',
+          description: nextOptIn
+            ? 'Günlük serin **3+ gün** olduğunda ve saat **21:30**’a kadar `/günlük` almadığında sana özel DM hatırlatması gönderilecek!'
+            : 'Günlük seri DM hatırlatması kapatıldı. İstediğin zaman tekrar açabilirsin.',
+          color: nextOptIn ? UI_COLORS.emerald : UI_COLORS.amber,
+        }),
+        true,
+      ),
+    );
     return;
   }
 
@@ -293,18 +333,30 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     }
 
     if (outcome.type === 'wrong') {
+      await interaction.update({
+        components: [buildQuickEventStartCard(outcome.round)],
+      });
       const card = buildInfoCard({
         title: '❌ Yanlış Cevap',
         description: 'Maalesef bu seçenek doğru değil! Bir sonraki soruda bol şans.',
         color: UI_COLORS.rose,
       });
-      await interaction.reply(v2Payload(card, true));
+      await interaction.followUp(v2Payload(card, true));
       return;
     }
 
     void client.weekly.recordEventWin(interaction.guildId, interaction.user.id).catch(() => {});
+    const combo = await client.quickEvents.recordEventWinStreak(
+      interaction.guildId,
+      interaction.user.id,
+    );
     await interaction.update({
-      components: [buildQuickEventStartCard(outcome.round, { disabledButtons: true })],
+      components: [
+        buildQuickEventStartCard(outcome.round, {
+          disabledButtons: true,
+          revealCorrectIndex: outcome.round.correctIndex,
+        }),
+      ],
     });
     const winCard = buildQuickEventWinCard({
       eventType: 'bilgi',
@@ -314,7 +366,9 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       attempts: outcome.attempts,
       elapsedMs: outcome.elapsedMs,
       rewardPoints: outcome.rewardPoints,
-      totalVisoPoints: outcome.totalVisoPoints,
+      totalVisoPoints: combo.totalVisoPoints ?? outcome.totalVisoPoints,
+      comboStreak: combo.streak,
+      comboBonus: combo.comboBonus,
     });
     await interaction.followUp(v2Payload(winCard));
     return;
@@ -358,6 +412,12 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
   if (namespace === 'profil' && arg1) {
     const isPreview = arg2 === 'preview';
     const tab = arg2 === 'points' ? 'points' : 'reps';
+    const rawFilter = parts[3];
+    const pointsFilter: PointsFilter =
+      rawFilter === 'in' || rawFilter === 'out' ? rawFilter : 'all';
+    const parsedPage = Number(parts[4] ?? 0);
+    const pointsPage = Number.isInteger(parsedPage) && parsedPage >= 0 ? parsedPage : 0;
+
     const targetUser = await client.users.fetch(arg1).catch(() => null);
     if (!targetUser) {
       const card = buildInfoCard({
@@ -369,44 +429,15 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       return;
     }
 
-    const [profile, recentReps, recentTransactions, tagCounts, settings] = await Promise.all([
-      client.engagement.getProfile(interaction.guildId, targetUser.id),
-      client.engagement.getRecentRepLogs(interaction.guildId, targetUser.id, 5),
-      client.engagement.getRecentPointTransactions(interaction.guildId, targetUser.id, 6),
-      client.engagement.getRepTagCounts(interaction.guildId, targetUser.id),
-      client.engagement.getGuildSettings(interaction.guildId),
-    ]);
-
-    const txGiverIds = recentTransactions
-      .filter((tx) => tx.reason.startsWith('rep_received:'))
-      .map((tx) => tx.reason.slice('rep_received:'.length));
-
-    const displayNames = await resolveDisplayNames(client, interaction.guild, [
-      ...recentReps.map((r) => r.fromUserId),
-      ...txGiverIds,
-    ]);
-
-    let repCooldownInfo: string | undefined;
-    if (targetUser.id === interaction.user.id) {
-      const readyAt = profile.lastRepGivenAt
-        ? profile.lastRepGivenAt + settings.repGiverCooldownMs
-        : 0;
-      repCooldownInfo =
-        readyAt <= Date.now()
-          ? '✅ Hazır! (`/rep` veya `+1`)'
-          : `⏳ <t:${Math.floor(readyAt / 1000)}:R>`;
-    }
-
-    const card = buildProfileCard({
-      username: targetUser.displayName,
-      avatarUrl: targetUser.displayAvatarURL(),
-      profile,
-      recentReps,
-      recentTransactions,
-      tagCounts,
+    const card = await renderUserProfileCard({
+      client,
+      guild: interaction.guild,
+      guildId: interaction.guildId,
+      targetUser,
+      viewerUserId: interaction.user.id,
       activeTab: tab,
-      displayNames,
-      ...(repCooldownInfo ? { repCooldownInfo } : {}),
+      pointsFilter,
+      pointsPage,
     });
 
     if (isPreview) {
@@ -482,9 +513,17 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
           ? await client.engagement.updateGuildSettings(interaction.guildId, {
               autoEventMode: current.autoEventMode === 'guess_only' ? 'all' : 'guess_only',
             })
-          : await client.engagement.updateGuildSettings(interaction.guildId, {
-              guessEnabled: !current.guessEnabled,
-            });
+          : arg1 === 'toggle_quiet'
+            ? await client.engagement.updateGuildSettings(interaction.guildId, {
+                eventQuietHoursEnabled: !current.eventQuietHoursEnabled,
+              })
+            : arg1 === 'toggle_activity'
+              ? await client.engagement.updateGuildSettings(interaction.guildId, {
+                  eventRequireActivity: !current.eventRequireActivity,
+                })
+              : await client.engagement.updateGuildSettings(interaction.guildId, {
+                  guessEnabled: !current.guessEnabled,
+                });
       await rescheduleGuildNumberGuess(client, interaction.guildId);
       await interaction.update({
         components: [buildEventConfigCard(updated)],
@@ -626,7 +665,7 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
     if (interaction.isAutocomplete()) {
       const client = interaction.client as VisoClient;
       const command = client.commands.get(interaction.commandName);
-      if (!command?.autocomplete) return;
+      if (!command || command.kind === 'user_context' || !command.autocomplete) return;
       try {
         await command.autocomplete(interaction);
       } catch (err) {
@@ -634,6 +673,22 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
           { err, commandName: interaction.commandName },
           'Error handling autocomplete interaction',
         );
+      }
+      return;
+    }
+
+    if (interaction.isUserContextMenuCommand()) {
+      const client = interaction.client as VisoClient;
+      const command = client.commands.get(interaction.commandName);
+      if (!command || command.kind !== 'user_context') return;
+      try {
+        await command.execute(interaction);
+      } catch (err) {
+        logger.error(
+          { err, commandName: interaction.commandName, userId: interaction.user.id },
+          'Error executing user context menu command',
+        );
+        await replyUnexpectedError(interaction);
       }
       return;
     }
@@ -682,10 +737,35 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
         ) {
           const client = interaction.client as VisoClient;
           const rawMsg = interaction.fields.getTextInputValue('rep_card_message').trim();
+          const rawColor = interaction.fields.getTextInputValue('rep_card_color').trim();
+
+          let nextColorHex: string | null = null;
+          if (rawColor.length > 0) {
+            const parsed = parseHexColor(rawColor);
+            if (!parsed) {
+              await interaction.reply(
+                v2Payload(
+                  buildInfoCard({
+                    title: '⚠️ Geçersiz Renk Kodu',
+                    description:
+                      'Kart rengi geçerli bir 6 haneli hex kodu olmalıdır (örn. `#FF2E93`) veya varsayılan altın renk için boş bırakılmalıdır.',
+                    color: UI_COLORS.rose,
+                  }),
+                  true,
+                ),
+              );
+              return;
+            }
+            nextColorHex = parsed;
+          }
+
           const updated = await client.engagement.updateRepCard(
             interaction.guildId,
             interaction.user.id,
-            { repCardMessage: rawMsg.length > 0 ? rawMsg : null },
+            {
+              repCardMessage: rawMsg.length > 0 ? rawMsg : null,
+              repCardColorHex: nextColorHex,
+            },
           );
           const previewPayload = buildRepCardPayload(
             {
@@ -700,9 +780,10 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
               repCardMessage: updated.repCardMessage,
               repCardImageUrl: updated.repCardImageUrl,
               repCardImageData: updated.repCardImageData,
+              repCardColorHex: updated.repCardColorHex,
               isPreview: true,
               sourceLabel:
-                '✅ Rep Kartı mesajın güncellendi! Fotoğraf için /rep-kart ayarla kullanabilirsin.',
+                '✅ Rep Kartın güncellendi! Fotoğraf için /rep-kart ayarla kullanabilirsin.',
             },
             true,
           );
@@ -722,7 +803,7 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
     const client = interaction.client as VisoClient;
     const command = client.commands.get(interaction.commandName);
 
-    if (!command) {
+    if (!command || command.kind === 'user_context') {
       logger.warn({ commandName: interaction.commandName }, 'Unknown slash command invoked');
       return;
     }

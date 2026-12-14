@@ -212,6 +212,16 @@ export function buildRoomControlPanel(
           .setEmoji('⏳')
           .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
+          .setCustomId(`oda:save_preset:${room.channelId}`)
+          .setLabel('Şablon Kaydet')
+          .setEmoji('💾')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`oda:apply_preset:${room.channelId}`)
+          .setLabel('Şablon Yükle')
+          .setEmoji('♻️')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
           .setCustomId(`oda:refresh:${room.channelId}`)
           .setLabel('Paneli Yenile')
           .setEmoji('🔄')
@@ -276,6 +286,156 @@ export function buildRoomExtendCard(params: {
           .setDisabled(visoPoints < settings.roomPrice30d),
       ),
     );
+}
+
+export function buildRoomKickPickerCard(
+  room: PrivateRoom,
+  inRoomMembers: Array<{ id: string; label: string }>,
+): ContainerBuilder {
+  const container = new ContainerBuilder()
+    .setAccentColor(UI_COLORS.amber)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('### ➖ Odadan Kullanıcı Çıkar'))
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        inRoomMembers.length > 0
+          ? `Şu an odada bulunan **${inRoomMembers.length}** üye aşağıda listelendi. Hızlıca seçebilir veya alttan tüm sunucudan üye arayabilirsin.`
+          : 'Ses kanalından çıkarmak (ve özel iznini kaldırmak) istediğin üyeyi aşağıdan seç.',
+      ),
+    );
+
+  if (inRoomMembers.length > 0) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`oda-select:kick_live:${room.channelId}`)
+          .setPlaceholder('🎧 Şu an odada bulunan üyeyi hızlıca seç')
+          .setMinValues(1)
+          .setMaxValues(1)
+          .addOptions(
+            inRoomMembers.slice(0, 25).map((member) => ({
+              label: member.label.slice(0, 100),
+              value: member.id,
+              description: 'Şu an bu ses kanalında bağlı',
+              emoji: '🎧',
+            })),
+          ),
+      ),
+    );
+  }
+
+  container.addActionRowComponents(
+    new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+      new UserSelectMenuBuilder()
+        .setCustomId(`oda-select:kick:${room.channelId}`)
+        .setPlaceholder('Sunucudan başka bir kullanıcı seç (özel izni kaldır)')
+        .setMinValues(1)
+        .setMaxValues(1),
+    ),
+  );
+
+  return container;
+}
+
+export function buildRoomExpiryWarningCard(room: PrivateRoom): ContainerBuilder {
+  const expiresUnix = Math.floor(room.expiresAt / 1000);
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.amber)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          '### ⏳ Özel Oda Süresi Dolmak Üzere!',
+          `<@${room.ownerId}>, <#${room.channelId}> (\`${room.channelName}\`) locanın süresi <t:${expiresUnix}:R> dolacak ve otomatik olarak silinecek!`,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:extend_menu:${room.channelId}`)
+          .setLabel('Hemen Süreyi Uzat')
+          .setEmoji('⏳')
+          .setStyle(ButtonStyle.Success),
+      ),
+    );
+}
+
+export function buildRoomKnockRequestCard(params: {
+  room: PrivateRoom;
+  requesterId: string;
+  requesterName: string;
+}): ContainerBuilder {
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.cyan)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          '### 🚪 Kapı Çalınıyor!',
+          `**${params.requesterName}** (<@${params.requesterId}>) kilitli olan <#${params.room.channelId}> odasına katılmak için izin istiyor.`,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:knock_accept:${params.room.channelId}:${params.requesterId}`)
+          .setLabel('Kabul Et (İzin Ver)')
+          .setEmoji('✅')
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`oda:knock_reject:${params.room.channelId}:${params.requesterId}`)
+          .setLabel('Reddet')
+          .setEmoji('❌')
+          .setStyle(ButtonStyle.Danger),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Oda sahibi veya moderatörler bu isteği onaylayabilir.',
+      ),
+    );
+}
+
+export function buildRoomKnockPickerCard(lockedRooms: PrivateRoom[]): ContainerBuilder {
+  const container = new ContainerBuilder()
+    .setAccentColor(UI_COLORS.cyan)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🚪 Kilitli Odaya Kapı Çal'))
+    .addSeparatorComponents(sep());
+
+  if (lockedRooms.length === 0) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Şu anda kapı çalınabilecek kilitli (görünür) bir özel loca bulunmuyor.',
+      ),
+    );
+    return container;
+  }
+
+  container
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Katılma isteği göndermek istediğin kilitli özel locayı aşağıdan seç:',
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('oda-knock:select')
+          .setPlaceholder('🚪 Kapısını çalmak istediğin odayı seç')
+          .setMinValues(1)
+          .setMaxValues(1)
+          .addOptions(
+            lockedRooms.slice(0, 25).map((r) => ({
+              label: r.channelName.slice(0, 100),
+              value: r.channelId,
+              description: `Limit: ${r.userLimit === 0 ? 'Limitsiz' : `${r.userLimit} kişi`}`,
+              emoji: '🔒',
+            })),
+          ),
+      ),
+    );
+
+  return container;
 }
 
 export function buildRoomUserSelectCard(params: {
@@ -542,6 +702,11 @@ export function buildRoomInfoGuideCard(
           .setCustomId('oda-info:profile')
           .setLabel('Rep & Bakiyem')
           .setEmoji('👤')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('oda-info:knock')
+          .setLabel('Kapıyı Çal')
+          .setEmoji('🚪')
           .setStyle(ButtonStyle.Secondary),
       ),
     )

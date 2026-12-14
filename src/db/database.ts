@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS users (
   rep_card_message TEXT,
   rep_card_image_url TEXT,
   rep_card_image_data TEXT,
+  rep_card_color_hex TEXT,
+  daily_reminder_opt_in INTEGER NOT NULL DEFAULT 0,
+  last_daily_reminder_day TEXT,
+  room_preset TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (guild_id, user_id)
@@ -106,6 +110,14 @@ CREATE TABLE IF NOT EXISTS guild_settings (
   weekly_role_id TEXT,
   weekly_reward_points INTEGER NOT NULL DEFAULT 25,
   last_weekly_summary_week TEXT,
+  audit_log_channel_id TEXT,
+  shop_discount_percent INTEGER NOT NULL DEFAULT 0,
+  shop_discount_category TEXT,
+  shop_discount_ends_at INTEGER,
+  event_quiet_hours_enabled INTEGER NOT NULL DEFAULT 1,
+  event_quiet_start_hour INTEGER NOT NULL DEFAULT 0,
+  event_quiet_end_hour INTEGER NOT NULL DEFAULT 8,
+  event_require_activity INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL
 );
 
@@ -136,6 +148,8 @@ CREATE TABLE IF NOT EXISTS user_purchases (
   perm_key TEXT,
   expires_at INTEGER,
   active INTEGER NOT NULL DEFAULT 1,
+  auto_renew INTEGER NOT NULL DEFAULT 0,
+  expiry_warned_at INTEGER,
   created_at INTEGER NOT NULL
 );
 
@@ -158,6 +172,7 @@ CREATE TABLE IF NOT EXISTS private_rooms (
   moderator_user_ids TEXT NOT NULL DEFAULT '[]',
   control_message_id TEXT,
   expires_at INTEGER NOT NULL,
+  expiry_warned INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE (guild_id, owner_id)
@@ -252,6 +267,24 @@ CREATE TABLE IF NOT EXISTS gazette_weekly_pairs (
 
 CREATE INDEX IF NOT EXISTS idx_gazette_pairs_week
   ON gazette_weekly_pairs (guild_id, week_key, score DESC);
+
+CREATE TABLE IF NOT EXISTS gazette_editions (
+  guild_id TEXT NOT NULL,
+  issue_number INTEGER NOT NULL,
+  week_key TEXT NOT NULL,
+  paper_name TEXT NOT NULL,
+  subtitle TEXT NOT NULL,
+  accent_color_hex TEXT NOT NULL,
+  tone TEXT NOT NULL,
+  banner_url TEXT,
+  footer_text TEXT,
+  show_server_stats INTEGER NOT NULL DEFAULT 1,
+  awards_json TEXT NOT NULL DEFAULT '[]',
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  custom_stories_json TEXT NOT NULL DEFAULT '[]',
+  published_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, issue_number)
+);
 
 CREATE TABLE IF NOT EXISTS blind_buddy_configs (
   guild_id TEXT PRIMARY KEY,
@@ -393,6 +426,21 @@ export function createDatabase(dbPath: string): DatabaseSync {
   ensureColumn(db, 'guild_settings', 'weekly_reward_points', 'INTEGER NOT NULL DEFAULT 25');
   ensureColumn(db, 'guild_settings', 'last_weekly_summary_week', 'TEXT');
   ensureColumn(db, 'private_rooms', 'moderator_user_ids', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'private_rooms', 'expiry_warned', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'users', 'rep_card_color_hex', 'TEXT');
+  ensureColumn(db, 'users', 'daily_reminder_opt_in', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'users', 'last_daily_reminder_day', 'TEXT');
+  ensureColumn(db, 'users', 'room_preset', 'TEXT');
+  ensureColumn(db, 'user_purchases', 'auto_renew', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'user_purchases', 'expiry_warned_at', 'INTEGER');
+  ensureColumn(db, 'guild_settings', 'audit_log_channel_id', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'shop_discount_percent', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'guild_settings', 'shop_discount_category', 'TEXT');
+  ensureColumn(db, 'guild_settings', 'shop_discount_ends_at', 'INTEGER');
+  ensureColumn(db, 'guild_settings', 'event_quiet_hours_enabled', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'guild_settings', 'event_quiet_start_hour', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'guild_settings', 'event_quiet_end_hour', 'INTEGER NOT NULL DEFAULT 8');
+  ensureColumn(db, 'guild_settings', 'event_require_activity', 'INTEGER NOT NULL DEFAULT 1');
 
   return db;
 }

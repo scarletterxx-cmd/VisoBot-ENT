@@ -2,8 +2,13 @@ import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../../config/economy.js';
 import { CUSTOM_ROLE_ITEM_KEY } from '../../config/shopCatalog.js';
-import { downloadRoleIconBuffer, parseHexColor } from '../../services/shopService.js';
+import {
+  downloadRoleIconBuffer,
+  getEffectiveShopPrice,
+  parseHexColor,
+} from '../../services/shopService.js';
 import type { SlashCommand } from '../../types/command.js';
+import { dispatchAuditLog } from '../../utils/auditLog.js';
 import { buildCustomRoleDeleteConfirmCard, buildCustomRoleStatusCard } from '../../utils/shopUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
@@ -146,13 +151,14 @@ export const ozelRolCommand: SlashCommand = {
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'durum') {
-      const [purchase, item] = await Promise.all([
+      const [purchase, item, settings] = await Promise.all([
         client.shop.getActivePurchaseByItem(
           interaction.guildId,
           interaction.user.id,
           CUSTOM_ROLE_ITEM_KEY,
         ),
         client.shop.getItem(interaction.guildId, CUSTOM_ROLE_ITEM_KEY),
+        client.engagement.getGuildSettings(interaction.guildId),
       ]);
       if (!purchase || !purchase.roleId) {
         await interaction.reply(
@@ -179,6 +185,8 @@ export const ozelRolCommand: SlashCommand = {
           : null;
       const iconLabel = role?.unicodeEmoji ?? (role?.icon ? 'Özel Görsel ✅' : 'Yok');
 
+      const extendPrice = item ? getEffectiveShopPrice(item, settings).finalPrice : null;
+
       await interaction.reply(
         v2Payload(
           buildCustomRoleStatusCard({
@@ -187,7 +195,7 @@ export const ozelRolCommand: SlashCommand = {
             secondaryHex,
             iconLabel,
             expiresAt: purchase.expiresAt,
-            extendPrice: item?.price ?? null,
+            extendPrice,
           }),
           true,
         ),
@@ -371,6 +379,11 @@ export const ozelRolCommand: SlashCommand = {
           }),
         ),
       );
+      void dispatchAuditLog(client, interaction.guildId, {
+        title: res.extended ? '⏳ Kişisel Özel Rol Uzatıldı' : '👑 Kişisel Özel Rol Oluşturuldu',
+        description: `<@${interaction.user.id}> üyesi <@&${res.roleId}> rolü için \`${res.paidPrice} ${ECONOMY_CONFIG.currencyName}\` harcadı.`,
+        color: UI_COLORS.purple,
+      });
       return;
     }
 

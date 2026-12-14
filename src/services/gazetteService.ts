@@ -1,7 +1,9 @@
 import type { Client, VoiceState } from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { BotRepository } from '../db/repository.js';
 import type {
+  GazetteArchivedEdition,
   GazetteCategoryKey,
   GazetteCategoryOverride,
   GazetteConfig,
@@ -10,10 +12,11 @@ import type {
   GazetteTone,
   GazetteUserMetrics,
 } from '../db/types.js';
+import { dispatchAuditLog } from '../utils/auditLog.js';
 import { buildGazetteEditionCard } from '../utils/gazetteUi.js';
 import { logger } from '../utils/logger.js';
 import { formatMinutesTr, getZonedWeekContext } from '../utils/time.js';
-import { v2Payload } from '../utils/ui.js';
+import { UI_COLORS, v2Payload } from '../utils/ui.js';
 import { resolveDisplayNames } from '../utils/userNames.js';
 import type { EngagementService } from './engagementService.js';
 import { isEligibleVoiceState } from './voiceActivityService.js';
@@ -868,6 +871,36 @@ export class GazetteService {
       ...(options?.clearStoriesAfter ? { customStories: [] } : {}),
     });
 
+    await this.repo.saveGazetteArchive({
+      guildId,
+      issueNumber: edition.issueNumber,
+      weekKey: edition.weekKey,
+      paperName: config.paperName,
+      subtitle: config.subtitle,
+      accentColorHex: config.accentColorHex,
+      tone: config.tone,
+      bannerUrl: config.bannerUrl,
+      footerText: config.footerText,
+      showServerStats: config.showServerStats,
+      awards: edition.awards.map((a) => ({
+        category: a.category,
+        emoji: a.emoji,
+        title: a.title,
+        headline: a.headline,
+        primaryUserId: a.primaryUserId,
+        ...(a.secondaryUserId ? { secondaryUserId: a.secondaryUserId } : {}),
+      })),
+      summary: edition.summary,
+      customStories: edition.customStories,
+      publishedAt: this.now(),
+    });
+
+    void dispatchAuditLog(client as VisoClient, guildId, {
+      title: '🗞️ VisoGazete Arşivlendi & Basıldı',
+      description: `**${config.paperName} — Sayı #${edition.issueNumber}** (\`${edition.weekKey}\`) <#${channelId}> kanalında yayınlandı ve arşive kaydedildi.`,
+      color: UI_COLORS.gold,
+    });
+
     return {
       ok: true,
       message: `**${config.paperName} — Sayı #${edition.issueNumber}** başarıyla <#${channelId}> kanalında yayınlandı!`,
@@ -876,6 +909,10 @@ export class GazetteService {
       issueNumber: edition.issueNumber,
       rewardedUserIds,
     };
+  }
+
+  getArchiveList(guildId: string, limit = 25): Promise<GazetteArchivedEdition[]> {
+    return this.repo.getGazetteArchiveList(guildId, limit);
   }
 
   async checkAndPublishDueGuilds(): Promise<void> {

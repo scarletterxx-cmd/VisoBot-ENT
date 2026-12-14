@@ -27,12 +27,13 @@ const HELP_TAB_CONTENT: Record<HelpTab, { title: string; color: number; lines: s
     title: '💎 Ekonomi, Rep & Profil',
     color: UI_COLORS.gold,
     lines: [
-      `• \`/günlük\` — Her gün **+${ECONOMY_CONFIG.daily.basePoints} ${ECONOMY_CONFIG.currencyName}** *(7. günde +${ECONOMY_CONFIG.daily.milestoneBonusPoints} bonus)*`,
+      `• \`/günlük\` — Her gün **+${ECONOMY_CONFIG.daily.basePoints} ${ECONOMY_CONFIG.currencyName}** *(7. günde +${ECONOMY_CONFIG.daily.milestoneBonusPoints} bonus · 🔔 DM seri hatırlatıcı)*`,
       `• \`/rep\` veya mesaja \`+1\` / \`+rep\` yanıtı — **+1 Rep** & **+${ECONOMY_CONFIG.rep.recipientVisoPoints} ${ECONOMY_CONFIG.currencyName}**`,
-      `• \`/rep-kart\` — Rep aldığında görünen özel fotoğraf ve mesaj kartını tasarla`,
-      `• \`/profil\` — Rep rütbeni, bakiyeni, ses süreni ve puan geçmişini gör`,
+      `• \`/rep-kart\` — Rep aldığında görünen özel fotoğraf, renk ve mesaj kartını tasarla`,
+      `• \`/profil\` *(veya sağ tık → **VisoProfil Gör**)* — Rütbe, aktif ayrıcalıklar, rozetler ve puan geçmişi`,
+      `• \`/rozetler\` — Aktivitenle pasif olarak açılan 12 başarım rozetini gör`,
       `• \`/sıralama\` — Rep, ${ECONOMY_CONFIG.currencyName}, Günlük Seri ve Ses liderlik tablosu`,
-      `• **Tatlı Saat:** Sohbette aynı dakika içinde 3 kişi konuşursa %8 şansla başlar (**+${ECONOMY_CONFIG.happyHour.rewardPoints} VP**)`,
+      `• **Tatlı Saat:** Sadece ana sohbette aynı dakika içinde 3 kişi konuşursa %8 şansla başlar (**+${ECONOMY_CONFIG.happyHour.rewardPoints} VP**)`,
     ],
   },
   rooms: {
@@ -42,8 +43,8 @@ const HELP_TAB_CONTENT: Record<HelpTab, { title: string; color: number; lines: s
       `• \`/ses\` — Toplam ses süreni, ödül ilerlemeni ve canlı ses odalarını gör`,
       `• **Ses Ödülü:** Kulaklık açık en az 2 kişiyle her **15 dk → +2 VP** · Saat başı **Ses Happy Hour (+5 VP)**`,
       `• \`/oda aç\` — En az **${ECONOMY_CONFIG.privateRooms.minRepRequired} Rep** ile sana özel süreli ses locası kirala`,
-      `• \`/oda panel\` — Sahibi veya **moderatörü** olduğun locanın kontrol panelini aç`,
-      `• \`/oda uzat\` — Aktif locanın süresini ${ECONOMY_CONFIG.currencyName} ile uzat`,
+      `• \`/oda panel\` — Sahibi veya **moderatörü** olduğun locayı yönet, şablon kaydet/yükle`,
+      `• \`/oda uzat\` · \`/oda kapı-çal\` — Süre uzat veya kilitli bir locaya katılma isteği gönder`,
       `• **Loca Moderatörleri:** Paneldeki **🛡️ Moderatörler** butonuyla 5 arkadaşa kadar yönetim yetkisi ver`,
     ],
   },
@@ -51,7 +52,7 @@ const HELP_TAB_CONTENT: Record<HelpTab, { title: string; color: number; lines: s
     title: '🛒 Mağaza, Visored Star & Özel Rol',
     color: UI_COLORS.purple,
     lines: [
-      `• \`/mağaza\` — Kişisel mağaza vitrini ve aktif envanterini gör`,
+      `• \`/mağaza\` — Kişisel mağaza vitrini, aktif indirimler, envanter & **🔄 Oto-Yenile** ayarları`,
       `• **🌟 Visored Star:** \`${ECONOMY_CONFIG.shop.defaultSpecialRolePrice} VP / 30 Gün\` — Aylık prestij VIP rolü`,
       `• **👑 Kişisel Özel Rol:** \`${ECONOMY_CONFIG.shop.defaultCustomRolePrice} VP / 30 Gün\` *(sadece Visored Star)* — Gradyan + Rol İkonu!`,
       `• \`/özel-rol\` — Kişisel özel rolünü oluştur, düzenle, durumunu gör veya sil`,
@@ -74,9 +75,9 @@ const HELP_TAB_CONTENT: Record<HelpTab, { title: string; color: number; lines: s
     title: '⚙️ Yönetici & Kurulum Komutları',
     color: UI_COLORS.amber,
     lines: [
-      `• \`/mağaza-ayar\` · \`/oda-ayar\` · \`/etkinlik-ayar\` · \`/etkinlik\` *(durdur dahil)*`,
-      `• \`/rep-ayar\` · \`/ses-ayar\` · \`/hoşgeldin-ayar\` · \`/starboard-ayar\``,
-      `• \`/haftalık-ayar\` · \`/gazete-ayar\` · \`/eslesme-ayar\` · \`/vibe-ayar\``,
+      `• \`/mağaza-ayar\` *(indirim dahil)* · \`/oda-ayar\` · \`/etkinlik-ayar\` *(sessiz saat & ölü kanal)* · \`/etkinlik\``,
+      `• \`/rep-ayar\` · \`/ses-ayar\` · \`/hoşgeldin-ayar\` · \`/starboard-ayar\` · \`/denetim-ayar\``,
+      `• \`/haftalık-ayar\` · \`/gazete-ayar\` *(arşiv dahil)* · \`/eslesme-ayar\` · \`/vibe-ayar\``,
       `• \`/ping\` — Bot gecikmesi, uptime, RAM ve aktif loca durumu`,
       `• Aşağıdaki **🩺 Kurulum Kontrolü** butonuyla tüm sistemlerin kanal durumunu tek tıkla denetleyebilirsin.`,
     ],
@@ -180,6 +181,7 @@ export function buildSetupHealthCard(params: {
     `> 🗞️ **VisoGazete:** ${ch(gazette.channelId, '/gazete-ayar takvim')}`,
     `> 🤝 **Haftalık Eşleşme:** ${ch(buddy.channelId, '/eslesme-ayar ayarla')}`,
     `> 🌡️ **Akşam Vibe Check:** ${ch(vibe.channelId, '/vibe-ayar ayarla')}`,
+    `> 🛡️ **Denetim Logu:** ${ch(settings.auditLogChannelId, '/denetim-ayar kanal')}`,
   ];
 
   const configured = [
@@ -194,15 +196,16 @@ export function buildSetupHealthCard(params: {
     gazette.channelId,
     buddy.channelId,
     vibe.channelId,
+    settings.auditLogChannelId,
   ].filter(Boolean).length;
 
   return new ContainerBuilder()
-    .setAccentColor(configured === 11 ? UI_COLORS.emerald : UI_COLORS.amber)
+    .setAccentColor(configured === 12 ? UI_COLORS.emerald : UI_COLORS.amber)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         [
           `## 🩺 Sunucu Kurulum Kontrolü`,
-          `Toplam **${configured} / 11** sistem kanalı yapılandırılmış:`,
+          `Toplam **${configured} / 12** sistem kanalı yapılandırılmış:`,
         ].join('\n'),
       ),
     )

@@ -8,15 +8,22 @@ import {
   type OverwriteResolvable,
   type VoiceChannel,
 } from 'discord.js';
+import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG, type RoomDurationDays } from '../config/economy.js';
 import type { BotRepository } from '../db/repository.js';
-import type { GuildSettings, PrivateRoom } from '../db/types.js';
+import type { GuildSettings, PrivateRoom, RoomPreset } from '../db/types.js';
+import { dispatchAuditLog } from '../utils/auditLog.js';
 import { logger } from '../utils/logger.js';
+import { buildRoomExpiryWarningCard, buildRoomKnockRequestCard } from '../utils/roomUi.js';
+import { UI_COLORS, v2Payload } from '../utils/ui.js';
 import type { EngagementService } from './engagementService.js';
 
 export type { PrivateRoom };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WARNING_BEFORE_EXPIRY_MS = 60 * 60 * 1000;
+const WARNING_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+const KNOCK_COOLDOWN_MS = 2 * 60 * 1000;
 /** Node.js setTimeout max 32-bit signed delay (~24.8 days); chunk safely below it. */
 const MAX_TIMEOUT_MS = 2_000_000_000;
 
@@ -79,6 +86,8 @@ export class PrivateRoomService {
   private readonly engagement: EngagementService;
   private readonly now: () => number;
   private readonly expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly knockCooldowns = new Map<string, number>();
+  private warningSweepTimer: ReturnType<typeof setInterval> | null = null;
   private client: Client | null = null;
 
   constructor(
@@ -298,8 +307,41 @@ export class PrivateRoomService {
         { channelId, guildId: room.guildId, ownerId: room.ownerId },
         'Expired private room deleted',
       );
+      void dispatchAuditLog(this.client as VisoClient, room.guildId, {
+        title: '⏳ Özel Oda Süresi Doldu',
+        description: `<@${room.ownerId}> üyesinin \`${room.channelName}\` özel odası süresi dolduğu için silindi.`,
+        color: UI_COLORS.amber,
+      });
     } catch (err) {
       logger.warn({ err, channelId }, 'Failed to delete expired private room channel');
+    }
+  }
+
+  async runExpiryWarningSweep(): Promise<void> {
+    if (!this.client) return;
+    const nowMs = this.now();
+    try {
+      const rooms = await this.getAllRooms();
+      for (const room of rooms) {
+        if (
+          room.expiryWarned ||
+          room.expiresAt <= nowMs ||
+          room.expiresAt - nowMs > WARNING_BEFORE_EXPIRY_MS
+        ) {
+          continue;
+        }
+        await this.saveRoom({ ...room, expiryWarned: true });
+        const channel = await this.client.channels.fetch(room.channelId).catch(() => null);
+        if (!channel || channel.type !== ChannelType.GuildVoice) continue;
+        await channel
+          .send({
+            ...v2Payload(buildRoomExpiryWarningCard(room)),
+            allowedMentions: { users: [room.ownerId] },
+          })
+          .catch(() => {});
+      }
+    } catch (err) {
+      logger.debug({ err }, 'Error running private room expiry warning sweep');
     }
   }
 
@@ -334,6 +376,13 @@ export class PrivateRoomService {
       this.scheduleExpiryTimer(room);
       active += 1;
     }
+
+    if (this.warningSweepTimer) clearInterval(this.warningSweepTimer);
+    this.warningSweepTimer = setInterval(() => {
+      void this.runExpiryWarningSweep();
+    }, WARNING_SWEEP_INTERVAL_MS);
+    this.warningSweepTimer.unref();
+    void this.runExpiryWarningSweep();
 
     logger.info({ active, expired, cleaned }, 'Synchronized private rooms on startup');
   }
@@ -439,6 +488,7 @@ export class PrivateRoomService {
       moderatorUserIds: [],
       controlMessageId: null,
       expiresAt,
+      expiryWarned: false,
       createdAt: nowMs,
       updatedAt: nowMs,
     };
@@ -510,9 +560,143 @@ export class PrivateRoomService {
     }
 
     const baseTime = Math.max(this.now(), room.expiresAt);
-    const updated = await this.saveRoom({ ...room, expiresAt: baseTime + days * DAY_MS });
+    const updated = await this.saveRoom({
+      ...room,
+      expiresAt: baseTime + days * DAY_MS,
+      expiryWarned: false,
+    });
     this.scheduleExpiryTimer(updated);
     return { ok: true, room: updated };
+  }
+
+  async saveRoomPreset(guildId: string, ownerId: string, room: PrivateRoom): Promise<RoomPreset> {
+    const preset: RoomPreset = {
+      channelName: room.channelName,
+      userLimit: room.userLimit,
+      moderatorUserIds: [...room.moderatorUserIds],
+    };
+    await this.engagement.updateUserPreferences(guildId, ownerId, { roomPreset: preset });
+    return preset;
+  }
+
+  async applyRoomPreset(
+    guild: Guild,
+    channelId: string,
+    ownerId: string,
+  ): Promise<RoomActionResult> {
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, ownerId, 'owner');
+    if (!resolved.ok) return resolved;
+
+    const profile = await this.engagement.getProfile(guild.id, ownerId);
+    const preset = profile.roomPreset;
+    if (!preset) {
+      return {
+        ok: false,
+        code: 'ROOM_NOT_FOUND',
+        message:
+          'Henüz kayıtlı bir loca şablonun yok. Önce paneldeki **💾 Şablon Kaydet** butonuna basarak mevcut ayarlarını kaydedebilirsin.',
+      };
+    }
+
+    const { room, channel } = resolved.room;
+    const validName = preset.channelName.trim().slice(0, ECONOMY_CONFIG.privateRooms.maxNameLength);
+    const validLimit = Math.max(0, Math.min(99, Math.trunc(preset.userLimit)));
+    const validMods = preset.moderatorUserIds
+      .filter((id) => id !== ownerId && !room.bannedUserIds.includes(id))
+      .slice(0, ECONOMY_CONFIG.privateRooms.maxModerators);
+
+    const nextRoom: PrivateRoom = {
+      ...room,
+      channelName: validName.length >= 2 ? validName : room.channelName,
+      userLimit: validLimit,
+      moderatorUserIds: validMods,
+    };
+
+    try {
+      if (nextRoom.channelName !== room.channelName) {
+        await channel.setName(nextRoom.channelName, 'Kayıtlı loca şablonu yüklendi');
+      }
+      if (nextRoom.userLimit !== room.userLimit) {
+        await channel.setUserLimit(nextRoom.userLimit, 'Kayıtlı loca şablonu yüklendi');
+      }
+      await this.syncDiscordOverwrites(channel, nextRoom);
+    } catch (err) {
+      logger.warn({ err, channelId }, 'Failed applying room preset on Discord');
+      return {
+        ok: false,
+        code: 'DISCORD_API_ERROR',
+        message: 'Şablon Discord kanalına uygulanırken bir hata oluştu (rate limit olabilir).',
+      };
+    }
+
+    return { ok: true, room: await this.saveRoom(nextRoom) };
+  }
+
+  async knockRoom(params: {
+    guild: Guild;
+    channelId: string;
+    requesterId: string;
+    requesterName: string;
+  }): Promise<{ ok: boolean; message: string }> {
+    const { guild, channelId, requesterId, requesterName } = params;
+    const room = await this.getRoomByChannel(channelId);
+    if (!room || room.guildId !== guild.id) {
+      return { ok: false, message: 'Bu ses kanalı aktif bir özel loca değil.' };
+    }
+    if (room.isHidden) {
+      return {
+        ok: false,
+        message: 'Gizli odalara kapı çalınamaz; oda sahibinin seni eklemesi gerekir.',
+      };
+    }
+    if (!room.isLocked) {
+      return {
+        ok: false,
+        message: `<#${room.channelId}> odası zaten herkese açık, doğrudan katılabilirsin!`,
+      };
+    }
+    if (canManageRoom(room, requesterId) || room.allowedUserIds.includes(requesterId)) {
+      return { ok: false, message: `<#${room.channelId}> odasına zaten giriş iznin bulunuyor!` };
+    }
+    if (room.bannedUserIds.includes(requesterId)) {
+      return { ok: false, message: 'Bu odadan engellendiğin için katılma isteği gönderemezsin.' };
+    }
+
+    const key = `${channelId}:${requesterId}`;
+    const lastKnock = this.knockCooldowns.get(key) ?? 0;
+    const nowMs = this.now();
+    if (nowMs - lastKnock < KNOCK_COOLDOWN_MS) {
+      const waitSec = Math.ceil((KNOCK_COOLDOWN_MS - (nowMs - lastKnock)) / 1000);
+      return {
+        ok: false,
+        message: `Bu odanın kapısını az önce çaldın! Tekrar istek göndermek için **${waitSec} saniye** bekle.`,
+      };
+    }
+
+    const channel = await guild.channels.fetch(channelId).catch(() => null);
+    if (!channel || channel.type !== ChannelType.GuildVoice) {
+      return { ok: false, message: 'Oda kanalı Discord üzerinde bulunamadı.' };
+    }
+
+    try {
+      const knockCard = buildRoomKnockRequestCard({
+        room,
+        requesterId,
+        requesterName,
+      });
+      await channel.send({
+        ...v2Payload(knockCard),
+        allowedMentions: { users: [room.ownerId, ...room.moderatorUserIds] },
+      });
+      this.knockCooldowns.set(key, nowMs);
+      return {
+        ok: true,
+        message: `🚪 <#${room.channelId}> odasının kapısını çaldın! Oda sahibi veya moderatörler onayladığında doğrudan katılabilirsin.`,
+      };
+    } catch (err) {
+      logger.warn({ err, channelId }, 'Failed sending room knock card');
+      return { ok: false, message: 'Oda sohbetine katılma isteği gönderilemedi.' };
+    }
   }
 
   private async resolveAuthorizedVoiceChannel(
@@ -1086,6 +1270,10 @@ export class PrivateRoomService {
   }
 
   dispose(): void {
+    if (this.warningSweepTimer) {
+      clearInterval(this.warningSweepTimer);
+      this.warningSweepTimer = null;
+    }
     for (const timer of this.expiryTimers.values()) {
       clearTimeout(timer);
     }

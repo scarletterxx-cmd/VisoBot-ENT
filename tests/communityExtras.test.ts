@@ -1,5 +1,6 @@
 import { PermissionFlagsBits, type Guild } from 'discord.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { evaluateUserBadges } from '../src/config/badges.js';
 import { buildDefaultShopItems, KNOWN_GUILD_DEFAULTS } from '../src/config/shopCatalog.js';
 import { createDatabase } from '../src/db/database.js';
 import { SqliteRepository } from '../src/db/sqliteRepository.js';
@@ -190,5 +191,38 @@ describe('Starboard, Weekly Champions, and Visored Star Custom Roles', () => {
       }),
     );
     expect(addRoleSpy).toHaveBeenCalledWith('custom-role-1', expect.any(String));
+  });
+
+  it('evaluates passive badges and persists rep card color, daily reminders, and room presets', async () => {
+    const repo = new SqliteRepository(createDatabase(':memory:'));
+    cleanups.push(() => repo.close());
+    const engagement = new EngagementService(repo);
+
+    await engagement.adjustTestStats('g1', 'u1', { repDelta: 20, pointsDelta: 600 });
+    await engagement.updateRepCard('g1', 'u1', {
+      repCardMessage: 'Selam!',
+      repCardColorHex: '#FF2E93',
+    });
+    const prefUpdated = await engagement.updateUserPreferences('g1', 'u1', {
+      dailyReminderOptIn: true,
+      roomPreset: { channelName: 'VIP Loca', userLimit: 5, moderatorUserIds: ['u2'] },
+    });
+
+    expect(prefUpdated.repCardColorHex).toBe('#FF2E93');
+    expect(prefUpdated.dailyReminderOptIn).toBe(true);
+    expect(prefUpdated.roomPreset).toEqual({
+      channelName: 'VIP Loca',
+      userLimit: 5,
+      moderatorUserIds: ['u2'],
+    });
+
+    const badges = evaluateUserBadges({ profile: prefUpdated });
+    const unlockedKeys = badges.unlocked.map((b) => b.key);
+    expect(unlockedKeys).toContain('rep_1');
+    expect(unlockedKeys).toContain('rep_15');
+    expect(unlockedKeys).toContain('vp_500');
+    expect(unlockedKeys).toContain('rep_artist');
+    expect(unlockedKeys).toContain('room_owner');
+    expect(unlockedKeys).not.toContain('rep_50');
   });
 });

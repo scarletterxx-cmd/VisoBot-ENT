@@ -16,6 +16,7 @@ export async function dispatchRepLog(params: {
   repCardMessage?: string | null;
   repCardImageUrl?: string | null;
   repCardImageData?: string | null;
+  repCardColorHex?: string | null;
   sourceChannelId: string;
   sourceLabel: string;
 }): Promise<void> {
@@ -38,6 +39,7 @@ export async function dispatchRepLog(params: {
       repCardMessage: params.repCardMessage ?? null,
       repCardImageUrl: params.repCardImageUrl ?? null,
       repCardImageData: params.repCardImageData ?? null,
+      repCardColorHex: params.repCardColorHex ?? null,
       sourceLabel: `${params.sourceLabel} • Kanal: <#${params.sourceChannelId}>`,
     });
 

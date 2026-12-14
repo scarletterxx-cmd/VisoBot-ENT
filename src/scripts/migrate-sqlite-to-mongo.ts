@@ -85,6 +85,8 @@ async function migrate(): Promise<void> {
       channel_id: string | null;
       perm_key: 'attach_files' | 'external_stickers' | null;
       expires_at: number | null;
+      auto_renew?: number;
+      expiry_warned_at?: number | null;
       created_at: number;
     }>;
 
@@ -101,6 +103,8 @@ async function migrate(): Promise<void> {
           permKey: p.perm_key,
           expiresAt: p.expires_at,
           active: true,
+          autoRenew: (p.auto_renew ?? 0) === 1,
+          expiryWarnedAt: p.expiry_warned_at ?? null,
           createdAt: p.created_at,
         });
       }

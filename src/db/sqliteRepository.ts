@@ -8,6 +8,9 @@ import type {
   BlindBuddyWeekState,
   ChatPermKey,
   ClaimDailyOutcome,
+  GazetteArchivedAward,
+  GazetteArchivedEdition,
+  GazetteArchivedSummary,
   GazetteCategoryKey,
   GazetteCategoryOverride,
   GazetteConfig,
@@ -23,6 +26,7 @@ import type {
   PrivateRoom,
   RepLogEntry,
   RepSource,
+  RoomPreset,
   ShopCategory,
   ShopItem,
   SpendPointsResult,
@@ -50,6 +54,10 @@ interface UserRow {
   rep_card_message: string | null;
   rep_card_image_url: string | null;
   rep_card_image_data: string | null;
+  rep_card_color_hex: string | null;
+  daily_reminder_opt_in: number;
+  last_daily_reminder_day: string | null;
+  room_preset: string | null;
 }
 
 interface GuildSettingsRow {
@@ -107,6 +115,14 @@ interface GuildSettingsRow {
   weekly_role_id: string | null;
   weekly_reward_points: number;
   last_weekly_summary_week: string | null;
+  audit_log_channel_id: string | null;
+  shop_discount_percent: number;
+  shop_discount_category: string | null;
+  shop_discount_ends_at: number | null;
+  event_quiet_hours_enabled: number;
+  event_quiet_start_hour: number;
+  event_quiet_end_hour: number;
+  event_require_activity: number;
 }
 
 interface PrivateRoomRow {
@@ -122,6 +138,7 @@ interface PrivateRoomRow {
   moderator_user_ids: string;
   control_message_id: string | null;
   expires_at: number;
+  expiry_warned: number;
   created_at: number;
   updated_at: number;
 }
@@ -152,7 +169,29 @@ interface UserPurchaseRow {
   perm_key: ChatPermKey | null;
   expires_at: number | null;
   active: number;
+  auto_renew: number;
+  expiry_warned_at: number | null;
   created_at: number;
+}
+
+function parseRoomPreset(raw: string | null): RoomPreset | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.channelName !== 'string' || typeof obj.userLimit !== 'number') return null;
+    const mods = Array.isArray(obj.moderatorUserIds)
+      ? obj.moderatorUserIds.filter((x): x is string => typeof x === 'string')
+      : [];
+    return {
+      channelName: obj.channelName,
+      userLimit: obj.userLimit,
+      moderatorUserIds: mods,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function parseIdList(raw: string): string[] {
@@ -195,7 +234,8 @@ export class SqliteRepository implements BotRepository {
     return this.db
       .prepare(
         `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at,
-                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data
+                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data,
+                rep_card_color_hex, daily_reminder_opt_in, last_daily_reminder_day, room_preset
          FROM users
          WHERE guild_id = ? AND user_id = ?`,
       )
@@ -217,6 +257,10 @@ export class SqliteRepository implements BotRepository {
       repCardMessage: row.rep_card_message,
       repCardImageUrl: row.rep_card_image_url,
       repCardImageData: row.rep_card_image_data,
+      repCardColorHex: row.rep_card_color_hex ?? null,
+      dailyReminderOptIn: row.daily_reminder_opt_in === 1,
+      lastDailyReminderDay: row.last_daily_reminder_day ?? null,
+      roomPreset: parseRoomPreset(row.room_preset ?? null),
     };
   }
 
@@ -276,6 +320,15 @@ export class SqliteRepository implements BotRepository {
       weeklyRoleId: row.weekly_role_id,
       weeklyRewardPoints: row.weekly_reward_points,
       lastWeeklySummaryWeek: row.last_weekly_summary_week,
+      auditLogChannelId: row.audit_log_channel_id ?? null,
+      shopDiscountPercent: row.shop_discount_percent ?? 0,
+      shopDiscountCategory:
+        (row.shop_discount_category as GuildSettings['shopDiscountCategory']) ?? null,
+      shopDiscountEndsAt: row.shop_discount_ends_at ?? null,
+      eventQuietHoursEnabled: (row.event_quiet_hours_enabled ?? 1) === 1,
+      eventQuietStartHour: row.event_quiet_start_hour ?? 0,
+      eventQuietEndHour: row.event_quiet_end_hour ?? 8,
+      eventRequireActivity: (row.event_require_activity ?? 1) === 1,
     };
   }
 
@@ -293,6 +346,7 @@ export class SqliteRepository implements BotRepository {
       moderatorUserIds: parseIdList(row.moderator_user_ids),
       controlMessageId: row.control_message_id,
       expiresAt: row.expires_at,
+      expiryWarned: (row.expiry_warned ?? 0) === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -327,6 +381,8 @@ export class SqliteRepository implements BotRepository {
       permKey: row.perm_key,
       expiresAt: row.expires_at,
       active: row.active === 1,
+      autoRenew: (row.auto_renew ?? 0) === 1,
+      expiryWarnedAt: row.expiry_warned_at ?? null,
       createdAt: row.created_at,
     };
   }
@@ -363,9 +419,11 @@ export class SqliteRepository implements BotRepository {
            boost_enabled, boost_channel_id, boost_reward_points, boost_message,
            starboard_enabled, starboard_channel_id, starboard_threshold, starboard_emoji, starboard_reward_points,
            weekly_enabled, weekly_channel_id, weekly_role_id, weekly_reward_points, last_weekly_summary_week,
+           audit_log_channel_id, shop_discount_percent, shop_discount_category, shop_discount_ends_at,
+           event_quiet_hours_enabled, event_quiet_start_hour, event_quiet_end_hour, event_require_activity,
            updated_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (guild_id) DO UPDATE SET
            rep_giver_cooldown_ms = excluded.rep_giver_cooldown_ms,
            rep_target_cooldown_ms = excluded.rep_target_cooldown_ms,
@@ -420,6 +478,14 @@ export class SqliteRepository implements BotRepository {
            weekly_role_id = excluded.weekly_role_id,
            weekly_reward_points = excluded.weekly_reward_points,
            last_weekly_summary_week = excluded.last_weekly_summary_week,
+           audit_log_channel_id = excluded.audit_log_channel_id,
+           shop_discount_percent = excluded.shop_discount_percent,
+           shop_discount_category = excluded.shop_discount_category,
+           shop_discount_ends_at = excluded.shop_discount_ends_at,
+           event_quiet_hours_enabled = excluded.event_quiet_hours_enabled,
+           event_quiet_start_hour = excluded.event_quiet_start_hour,
+           event_quiet_end_hour = excluded.event_quiet_end_hour,
+           event_require_activity = excluded.event_require_activity,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -477,6 +543,14 @@ export class SqliteRepository implements BotRepository {
         settings.weeklyRoleId,
         settings.weeklyRewardPoints,
         settings.lastWeeklySummaryWeek,
+        settings.auditLogChannelId,
+        settings.shopDiscountPercent,
+        settings.shopDiscountCategory,
+        settings.shopDiscountEndsAt,
+        settings.eventQuietHoursEnabled ? 1 : 0,
+        settings.eventQuietStartHour,
+        settings.eventQuietEndHour,
+        settings.eventRequireActivity ? 1 : 0,
         updatedAt,
       );
     return Promise.resolve();
@@ -486,7 +560,8 @@ export class SqliteRepository implements BotRepository {
     const row = this.db
       .prepare(
         `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at,
-                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data
+                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data,
+                rep_card_color_hex, daily_reminder_opt_in, last_daily_reminder_day, room_preset
          FROM users WHERE guild_id = ? AND user_id = ?`,
       )
       .get(guildId, userId) as unknown as UserRow | undefined;
@@ -500,6 +575,7 @@ export class SqliteRepository implements BotRepository {
       repCardMessage?: string | null;
       repCardImageUrl?: string | null;
       repCardImageData?: string | null;
+      repCardColorHex?: string | null;
     },
     timestamp: number,
   ): Promise<UserProfile> {
@@ -511,19 +587,80 @@ export class SqliteRepository implements BotRepository {
         patch.repCardImageUrl === undefined ? current.rep_card_image_url : patch.repCardImageUrl;
       const nextImageData =
         patch.repCardImageData === undefined ? current.rep_card_image_data : patch.repCardImageData;
+      const nextColorHex =
+        patch.repCardColorHex === undefined ? current.rep_card_color_hex : patch.repCardColorHex;
 
       this.db
         .prepare(
           `UPDATE users
-           SET rep_card_message = ?, rep_card_image_url = ?, rep_card_image_data = ?, updated_at = ?
+           SET rep_card_message = ?, rep_card_image_url = ?, rep_card_image_data = ?, rep_card_color_hex = ?, updated_at = ?
            WHERE guild_id = ? AND user_id = ?`,
         )
-        .run(nextMessage, nextImageUrl, nextImageData, timestamp, guildId, userId);
+        .run(nextMessage, nextImageUrl, nextImageData, nextColorHex, timestamp, guildId, userId);
 
       return this.mapUser(this.ensureUserSync(guildId, userId, timestamp));
     });
 
     return Promise.resolve(updated);
+  }
+
+  updateUserPreferences(
+    guildId: string,
+    userId: string,
+    patch: {
+      dailyReminderOptIn?: boolean;
+      lastDailyReminderDay?: string | null;
+      roomPreset?: RoomPreset | null;
+    },
+    timestamp: number,
+  ): Promise<UserProfile> {
+    const updated = this.runInTransaction(() => {
+      const current = this.ensureUserSync(guildId, userId, timestamp);
+      const nextOptIn =
+        patch.dailyReminderOptIn === undefined
+          ? current.daily_reminder_opt_in
+          : patch.dailyReminderOptIn
+            ? 1
+            : 0;
+      const nextReminderDay =
+        patch.lastDailyReminderDay === undefined
+          ? current.last_daily_reminder_day
+          : patch.lastDailyReminderDay;
+      const nextPreset =
+        patch.roomPreset === undefined
+          ? current.room_preset
+          : patch.roomPreset
+            ? JSON.stringify(patch.roomPreset)
+            : null;
+
+      this.db
+        .prepare(
+          `UPDATE users
+           SET daily_reminder_opt_in = ?, last_daily_reminder_day = ?, room_preset = ?, updated_at = ?
+           WHERE guild_id = ? AND user_id = ?`,
+        )
+        .run(nextOptIn, nextReminderDay, nextPreset, timestamp, guildId, userId);
+
+      return this.mapUser(this.ensureUserSync(guildId, userId, timestamp));
+    });
+
+    return Promise.resolve(updated);
+  }
+
+  getDailyReminderCandidates(today: string, minStreak: number): Promise<UserProfile[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT guild_id, user_id, rep_count, viso_points, streak_count, best_streak, last_daily_day, last_rep_given_at,
+                voice_minutes, voice_progress_minutes, rep_card_message, rep_card_image_url, rep_card_image_data,
+                rep_card_color_hex, daily_reminder_opt_in, last_daily_reminder_day, room_preset
+         FROM users
+         WHERE daily_reminder_opt_in = 1
+           AND streak_count >= ?
+           AND (last_daily_day IS NULL OR last_daily_day != ?)
+           AND (last_daily_reminder_day IS NULL OR last_daily_reminder_day != ?)`,
+      )
+      .all(minStreak, today, today) as unknown as UserRow[];
+    return Promise.resolve(rows.map((r) => this.mapUser(r)));
   }
 
   recordVoiceMinutes(params: {
@@ -1014,8 +1151,8 @@ export class SqliteRepository implements BotRepository {
         `INSERT INTO private_rooms (
            channel_id, guild_id, owner_id, channel_name, user_limit,
            is_locked, is_hidden, banned_user_ids, allowed_user_ids, moderator_user_ids,
-           control_message_id, expires_at, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           control_message_id, expires_at, expiry_warned, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         room.channelId,
@@ -1030,6 +1167,7 @@ export class SqliteRepository implements BotRepository {
         JSON.stringify(room.moderatorUserIds),
         room.controlMessageId,
         room.expiresAt,
+        room.expiryWarned ? 1 : 0,
         room.createdAt,
         room.updatedAt,
       );
@@ -1043,7 +1181,7 @@ export class SqliteRepository implements BotRepository {
          SET owner_id = ?, channel_name = ?, user_limit = ?,
              is_locked = ?, is_hidden = ?, banned_user_ids = ?,
              allowed_user_ids = ?, moderator_user_ids = ?, control_message_id = ?,
-             expires_at = ?, updated_at = ?
+             expires_at = ?, expiry_warned = ?, updated_at = ?
          WHERE channel_id = ?`,
       )
       .run(
@@ -1057,6 +1195,7 @@ export class SqliteRepository implements BotRepository {
         JSON.stringify(room.moderatorUserIds),
         room.controlMessageId,
         room.expiresAt,
+        room.expiryWarned ? 1 : 0,
         room.updatedAt,
         room.channelId,
       );
@@ -1192,8 +1331,8 @@ export class SqliteRepository implements BotRepository {
       .prepare(
         `INSERT INTO user_purchases (
            guild_id, user_id, item_key, category, role_id, channel_id, perm_key,
-           expires_at, active, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           expires_at, active, auto_renew, expiry_warned_at, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         purchase.guildId,
@@ -1205,6 +1344,8 @@ export class SqliteRepository implements BotRepository {
         purchase.permKey,
         purchase.expiresAt,
         purchase.active ? 1 : 0,
+        purchase.autoRenew ? 1 : 0,
+        purchase.expiryWarnedAt,
         purchase.createdAt,
       );
 
@@ -1218,8 +1359,27 @@ export class SqliteRepository implements BotRepository {
     const numericId = Number(id);
     if (Number.isInteger(numericId)) {
       this.db
-        .prepare('UPDATE user_purchases SET expires_at = ? WHERE id = ?')
+        .prepare('UPDATE user_purchases SET expires_at = ?, expiry_warned_at = NULL WHERE id = ?')
         .run(expiresAt, numericId);
+    }
+    return Promise.resolve();
+  }
+
+  updatePurchaseMeta(
+    id: string,
+    patch: { autoRenew?: boolean; expiryWarnedAt?: number | null },
+  ): Promise<void> {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId)) return Promise.resolve();
+    if (patch.autoRenew !== undefined) {
+      this.db
+        .prepare('UPDATE user_purchases SET auto_renew = ? WHERE id = ?')
+        .run(patch.autoRenew ? 1 : 0, numericId);
+    }
+    if (patch.expiryWarnedAt !== undefined) {
+      this.db
+        .prepare('UPDATE user_purchases SET expiry_warned_at = ? WHERE id = ?')
+        .run(patch.expiryWarnedAt, numericId);
     }
     return Promise.resolve();
   }
@@ -1723,6 +1883,133 @@ export class SqliteRepository implements BotRepository {
         score: r.score,
         updatedAt: r.updated_at,
       })),
+    );
+  }
+
+  saveGazetteArchive(edition: GazetteArchivedEdition): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO gazette_editions (
+           guild_id, issue_number, week_key, paper_name, subtitle, accent_color_hex,
+           tone, banner_url, footer_text, show_server_stats, awards_json, summary_json,
+           custom_stories_json, published_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, issue_number) DO UPDATE SET
+           week_key = excluded.week_key,
+           paper_name = excluded.paper_name,
+           subtitle = excluded.subtitle,
+           accent_color_hex = excluded.accent_color_hex,
+           tone = excluded.tone,
+           banner_url = excluded.banner_url,
+           footer_text = excluded.footer_text,
+           show_server_stats = excluded.show_server_stats,
+           awards_json = excluded.awards_json,
+           summary_json = excluded.summary_json,
+           custom_stories_json = excluded.custom_stories_json,
+           published_at = excluded.published_at`,
+      )
+      .run(
+        edition.guildId,
+        edition.issueNumber,
+        edition.weekKey,
+        edition.paperName,
+        edition.subtitle,
+        edition.accentColorHex,
+        edition.tone,
+        edition.bannerUrl,
+        edition.footerText,
+        edition.showServerStats ? 1 : 0,
+        JSON.stringify(edition.awards),
+        JSON.stringify(edition.summary),
+        JSON.stringify(edition.customStories),
+        edition.publishedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getGazetteArchiveList(guildId: string, limit = 25): Promise<GazetteArchivedEdition[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT guild_id, issue_number, week_key, paper_name, subtitle, accent_color_hex,
+                tone, banner_url, footer_text, show_server_stats, awards_json, summary_json,
+                custom_stories_json, published_at
+         FROM gazette_editions
+         WHERE guild_id = ?
+         ORDER BY issue_number DESC
+         LIMIT ?`,
+      )
+      .all(guildId, limit) as unknown as Array<{
+      guild_id: string;
+      issue_number: number;
+      week_key: string;
+      paper_name: string;
+      subtitle: string;
+      accent_color_hex: string;
+      tone: string;
+      banner_url: string | null;
+      footer_text: string | null;
+      show_server_stats: number;
+      awards_json: string;
+      summary_json: string;
+      custom_stories_json: string;
+      published_at: number;
+    }>;
+
+    return Promise.resolve(
+      rows.map((row) => {
+        let awards: GazetteArchivedAward[] = [];
+        try {
+          const parsed = JSON.parse(row.awards_json) as unknown;
+          if (Array.isArray(parsed)) awards = parsed as GazetteArchivedAward[];
+        } catch {
+          awards = [];
+        }
+
+        let summary: GazetteArchivedSummary = {
+          totalMessages: 0,
+          totalNightMessages: 0,
+          totalReps: 0,
+          totalStarboards: 0,
+          activeMembers: 0,
+          longestSessionMinutes: 0,
+        };
+        try {
+          const parsed = JSON.parse(row.summary_json) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            summary = { ...summary, ...(parsed as Partial<GazetteArchivedSummary>) };
+          }
+        } catch {
+          // keep default
+        }
+
+        let customStories: GazetteCustomStory[] = [];
+        try {
+          const parsed = JSON.parse(row.custom_stories_json) as unknown;
+          if (Array.isArray(parsed)) customStories = parsed as GazetteCustomStory[];
+        } catch {
+          customStories = [];
+        }
+
+        const tone: GazetteTone =
+          row.tone === 'resmi' || row.tone === 'kaos' ? row.tone : 'magazin';
+
+        return {
+          guildId: row.guild_id,
+          issueNumber: row.issue_number,
+          weekKey: row.week_key,
+          paperName: row.paper_name,
+          subtitle: row.subtitle,
+          accentColorHex: row.accent_color_hex,
+          tone,
+          bannerUrl: row.banner_url,
+          footerText: row.footer_text,
+          showServerStats: row.show_server_stats === 1,
+          awards,
+          summary,
+          customStories,
+          publishedAt: row.published_at,
+        };
+      }),
     );
   }
 

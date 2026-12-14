@@ -27,7 +27,10 @@ export const gunlukCommand: SlashCommand = {
     }
 
     const client = interaction.client as VisoClient;
-    const result = await client.engagement.claimDaily(interaction.guildId, interaction.user.id);
+    const [result, profileBefore] = await Promise.all([
+      client.engagement.claimDaily(interaction.guildId, interaction.user.id),
+      client.engagement.getProfile(interaction.guildId, interaction.user.id),
+    ]);
 
     if (!result.ok) {
       const remaining = formatDurationTr(result.remainingMs);
@@ -35,6 +38,7 @@ export const gunlukCommand: SlashCommand = {
         streakCount: result.streakCount,
         remainingMs: result.remainingMs,
         remainingLabel: remaining,
+        dailyReminderOptIn: profileBefore.dailyReminderOptIn,
       });
       await interaction.reply(v2Payload(card, true));
       return;
@@ -50,6 +54,7 @@ export const gunlukCommand: SlashCommand = {
       newStreak: result.newStreak,
       bestStreak: result.bestStreak,
       totalVisoPoints: result.totalVisoPoints,
+      dailyReminderOptIn: profileBefore.dailyReminderOptIn,
     });
 
     await interaction.reply(v2Payload(card));

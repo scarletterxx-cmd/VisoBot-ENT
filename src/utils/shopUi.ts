@@ -12,10 +12,53 @@ import {
 } from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { GuildSettings } from '../services/engagementService.js';
-import type { ShopItem, UserPurchase } from '../services/shopService.js';
+import {
+  getActiveShopDiscount,
+  getEffectiveShopPrice,
+  type ShopCategory,
+  type ShopItem,
+  type UserPurchase,
+} from '../services/shopService.js';
 import { UI_COLORS } from './ui.js';
 
 export type ShopTab = 'color' | 'perks' | 'inventory';
+
+const DISCOUNT_CATEGORY_LABELS: Record<'all' | ShopCategory, string> = {
+  all: 'Tüm Mağaza',
+  color: 'Renk Rolleri',
+  special_role: 'Özel Roller',
+  chat_perm: 'Sohbet Yetkileri',
+  custom_role: 'Kişisel Özel Rol',
+};
+
+function formatDiscountBanner(settings?: GuildSettings): string | null {
+  if (!settings) return null;
+  const active = getActiveShopDiscount(settings);
+  if (!active) return null;
+  const catLabel = DISCOUNT_CATEGORY_LABELS[active.category];
+  const endsPart = active.endsAt ? `  •  ⏳ <t:${Math.floor(active.endsAt / 1000)}:R>` : '';
+  return `> 🔥 **KAMPANYA AKTİF:** **%${active.percent} İndirim** *(${catLabel})*${endsPart}`;
+}
+
+function formatPriceText(
+  item: ShopItem,
+  settings?: GuildSettings,
+): {
+  inline: string;
+  finalPrice: number;
+} {
+  if (!settings) {
+    return { inline: `\`${item.price} VP\``, finalPrice: item.price };
+  }
+  const { finalPrice, originalPrice, discountPercent } = getEffectiveShopPrice(item, settings);
+  if (discountPercent > 0) {
+    return {
+      inline: `~~${originalPrice}~~ \`${finalPrice} VP\` **(-%${discountPercent})**`,
+      finalPrice,
+    };
+  }
+  return { inline: `\`${item.price} VP\``, finalPrice: item.price };
+}
 
 function sep(divider = true): SeparatorBuilder {
   return new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(divider);
@@ -33,14 +76,20 @@ export function buildShopCard(params: {
   activePurchases: UserPurchase[];
   mainChatChannelId: string | null;
   activeTab: ShopTab;
+  settings?: GuildSettings;
 }): ContainerBuilder {
-  const { visoPoints, items, activePurchases, mainChatChannelId, activeTab } = params;
+  const { visoPoints, items, activePurchases, mainChatChannelId, activeTab, settings } = params;
   const activeColor = activePurchases.find((p) => p.category === 'color');
+  const discountBanner = formatDiscountBanner(settings);
 
-  const headerText = [
+  const headerLines = [
     `## 🛒 VisoPuan Mağazası`,
     `<@${params.userId}>  •  💎 **Bakiyen:** \`${visoPoints} ${ECONOMY_CONFIG.currencyName}\``,
-  ].join('\n');
+  ];
+  if (discountBanner) {
+    headerLines.push(discountBanner);
+  }
+  const headerText = headerLines.join('\n');
 
   const container = new ContainerBuilder().setAccentColor(
     activeTab === 'color'
@@ -69,7 +118,8 @@ export function buildShopCard(params: {
         ? colorItems.map((item) => {
             const owned = activeColor?.itemKey === item.itemKey ? ' ✅ *Aktif*' : '';
             const rolePreview = item.roleId ? `<@&${item.roleId}>` : item.name;
-            return `• ${item.emoji} **${item.name}** (${rolePreview}) — \`${item.price} VP\` • \`${formatDurationBadge(item.durationDays)}\`${owned}`;
+            const price = formatPriceText(item, settings);
+            return `• ${item.emoji} **${item.name}** (${rolePreview}) — ${price.inline} • \`${formatDurationBadge(item.durationDays)}\`${owned}`;
           })
         : ['Bu sunucu için henüz renk rolü eklenmemiş. (`/mağaza-ayar rol-ekle`)'];
 
@@ -93,13 +143,16 @@ export function buildShopCard(params: {
             .setMinValues(1)
             .setMaxValues(1)
             .addOptions(
-              colorItems.slice(0, 25).map((item) => ({
-                label: `${item.name} — ${item.price} VisoPuan`,
-                value: item.itemKey,
-                description:
-                  `${formatDurationBadge(item.durationDays)} • ${item.description}`.slice(0, 100),
-                emoji: item.emoji,
-              })),
+              colorItems.slice(0, 25).map((item) => {
+                const { finalPrice } = formatPriceText(item, settings);
+                return {
+                  label: `${item.name} — ${finalPrice} VisoPuan`,
+                  value: item.itemKey,
+                  description:
+                    `${formatDurationBadge(item.durationDays)} • ${item.description}`.slice(0, 100),
+                  emoji: item.emoji,
+                };
+              }),
             ),
         ),
       );
@@ -130,7 +183,8 @@ export function buildShopCard(params: {
                 : item.category === 'special_role' && item.roleId
                   ? `<@&${item.roleId}>`
                   : `Kanal: ${chatInfo}`;
-            return `• ${item.emoji} **${item.name}** (${targetTag}) — \`${item.price} VP\` • \`${formatDurationBadge(item.durationDays)}\`${statusText}\n  -# ${item.description}`;
+            const price = formatPriceText(item, settings);
+            return `• ${item.emoji} **${item.name}** (${targetTag}) — ${price.inline} • \`${formatDurationBadge(item.durationDays)}\`${statusText}\n  -# ${item.description}`;
           })
         : ['Aktif özel rol veya sohbet yetkisi ürünü yok.'];
 
@@ -144,16 +198,17 @@ export function buildShopCard(params: {
       const buttons = perkItems.slice(0, 5).map((item) => {
         const owned = activePurchases.find((p) => p.itemKey === item.itemKey);
         const isPermanentOwned = owned !== undefined && owned.expiresAt === null;
+        const { finalPrice } = formatPriceText(item, settings);
         return new ButtonBuilder()
           .setCustomId(`magaza-buy:item:${item.itemKey}`)
-          .setLabel(`${item.name} (${item.price} VP)`)
+          .setLabel(`${item.name} (${finalPrice} VP)`)
           .setEmoji(item.emoji)
           .setStyle(
             item.category === 'special_role' || item.category === 'custom_role'
               ? ButtonStyle.Success
               : ButtonStyle.Primary,
           )
-          .setDisabled(isPermanentOwned || visoPoints < item.price);
+          .setDisabled(isPermanentOwned || visoPoints < finalPrice);
       });
 
       container.addActionRowComponents(
@@ -169,13 +224,50 @@ export function buildShopCard(params: {
             const label = meta ? `${meta.emoji} **${meta.name}**` : `\`${p.itemKey}\``;
             const expiry =
               p.expiresAt === null ? '`Kalıcı`' : `Bitiş: <t:${Math.floor(p.expiresAt / 1000)}:R>`;
-            return `• ${label} — ${expiry}`;
+            const autoTag =
+              p.expiresAt !== null
+                ? p.autoRenew
+                  ? '  •  🔄 **Oto-Yenile: Açık**'
+                  : '  •  ⏸️ *Oto-Yenile: Kapalı*'
+                : '';
+            return `• ${label} — ${expiry}${autoTag}`;
           })
         : ['Henüz mağazadan alınmış aktif bir ürünün yok.'];
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent([`**🎒 Aktif Ürünlerin**`, '', ...invLines].join('\n')),
     );
+
+    const renewablePurchases = activePurchases.filter((p) => p.expiresAt !== null);
+    if (renewablePurchases.length > 0) {
+      container.addActionRowComponents(
+        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+          new StringSelectMenuBuilder()
+            .setCustomId('magaza:toggle_autorenew')
+            .setPlaceholder('🔄 Otomatik yenilemeyi aç/kapatmak için ürün seç')
+            .setMinValues(1)
+            .setMaxValues(1)
+            .addOptions(
+              renewablePurchases.slice(0, 25).map((p) => {
+                const meta = itemByKey.get(p.itemKey);
+                const name = meta?.name ?? p.itemKey;
+                return {
+                  label:
+                    `${p.autoRenew ? '✅ Oto-Yenile Açık' : '⏸️ Oto-Yenile Kapalı'} — ${name}`.slice(
+                      0,
+                      100,
+                    ),
+                  value: p.id,
+                  description: p.autoRenew
+                    ? 'Tıklarsan bu ürünün otomatik yenilemesi kapanır.'
+                    : 'Tıklarsan süre bitince bakiyen yeterliyse otomatik yenilenir.',
+                  emoji: meta?.emoji ?? '🔄',
+                };
+              }),
+            ),
+        ),
+      );
+    }
   }
 
   const navButtons = [
@@ -231,10 +323,12 @@ export function buildShopConfigCard(settings: GuildSettings, items: ShopItem[]):
   const shopChannelText = settings.shopChannelId
     ? `<#${settings.shopChannelId}>`
     : '`Ayarlı değil (/mağaza-ayar mağaza-kanalı)`';
+  const discountBanner = formatDiscountBanner(settings);
 
   const itemLines = items.slice(0, 20).map((item) => {
     const status = item.enabled ? '✅' : '❌';
-    return `${status} \`${item.itemKey}\` — ${item.emoji} **${item.name}**: \`${item.price} VP\` (${formatDurationBadge(item.durationDays)})`;
+    const price = formatPriceText(item, settings);
+    return `${status} \`${item.itemKey}\` — ${item.emoji} **${item.name}**: ${price.inline} (${formatDurationBadge(item.durationDays)})`;
   });
 
   return new ContainerBuilder()
@@ -246,6 +340,7 @@ export function buildShopConfigCard(settings: GuildSettings, items: ShopItem[]):
           `> 🛒 **Sabit Mağaza Kanalı:** ${shopChannelText}`,
           `> 💬 **Ana Sohbet Kanalı (Resim/Sticker yetkisi için):** ${mainChatText}`,
           `> 📦 **Toplam Ürün:** \`${items.length}\``,
+          ...(discountBanner ? [discountBanner] : []),
         ].join('\n'),
       ),
     )
@@ -258,7 +353,7 @@ export function buildShopConfigCard(settings: GuildSettings, items: ShopItem[]):
     .addSeparatorComponents(sep(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Düzenlemek için `/mağaza-ayar mağaza-kanalı`, `/mağaza-ayar fiyat`, `/mağaza-ayar sohbet-kanalı`, `/mağaza-ayar rol-ekle` komutlarını kullan.',
+        '-# Düzenlemek için `/mağaza-ayar mağaza-kanalı`, `/mağaza-ayar fiyat`, `/mağaza-ayar indirim`, `/mağaza-ayar sohbet-kanalı`, `/mağaza-ayar rol-ekle` komutlarını kullan.',
       ),
     );
 }
@@ -278,10 +373,12 @@ export function buildPublicShopShowcaseCard(
   const chatInfo = settings.mainChatChannelId
     ? `<#${settings.mainChatChannelId}>`
     : '`Ayarlanmamış`';
+  const discountBanner = formatDiscountBanner(settings);
 
   const headerText = [
     `# 🛒 VisoPuan Mağazası`,
     `Sohbetten, günlük ödülden ve etkinliklerden kazandığın **VisoPuan**'ları burada harcayabilirsin!`,
+    ...(discountBanner ? [discountBanner] : []),
   ].join('\n');
 
   const container = new ContainerBuilder().setAccentColor(UI_COLORS.gold);
@@ -306,7 +403,8 @@ export function buildPublicShopShowcaseCard(
           : item.category === 'special_role' && item.roleId
             ? `<@&${item.roleId}>`
             : `Kanal: ${chatInfo}`;
-      return `• ${item.emoji} **${item.name}** (${targetTag}) — \`${item.price} ${ECONOMY_CONFIG.currencyName}\` • \`${formatDurationBadge(item.durationDays)}\`\n  -# ${item.description}`;
+      const price = formatPriceText(item, settings);
+      return `• ${item.emoji} **${item.name}** (${targetTag}) — ${price.inline} • \`${formatDurationBadge(item.durationDays)}\`\n  -# ${item.description}`;
     });
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -314,17 +412,18 @@ export function buildPublicShopShowcaseCard(
       ),
     );
 
-    const perkButtons = perkItems.slice(0, 5).map((item) =>
-      new ButtonBuilder()
+    const perkButtons = perkItems.slice(0, 5).map((item) => {
+      const { finalPrice } = formatPriceText(item, settings);
+      return new ButtonBuilder()
         .setCustomId(`magaza-pub:buy:${item.itemKey}`)
-        .setLabel(`${item.name} (${item.price} VP)`)
+        .setLabel(`${item.name} (${finalPrice} VP)`)
         .setEmoji(item.emoji)
         .setStyle(
           item.category === 'special_role' || item.category === 'custom_role'
             ? ButtonStyle.Success
             : ButtonStyle.Primary,
-        ),
-    );
+        );
+    });
 
     container.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(...perkButtons),
@@ -335,7 +434,8 @@ export function buildPublicShopShowcaseCard(
     container.addSeparatorComponents(sep(false));
     const colorLines = colorItems.map((item) => {
       const preview = item.roleId ? `<@&${item.roleId}>` : item.name;
-      return `${item.emoji} ${preview} \`${item.price} VP\``;
+      const price = formatPriceText(item, settings);
+      return `${item.emoji} ${preview} ${price.inline}`;
     });
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -354,15 +454,16 @@ export function buildPublicShopShowcaseCard(
           .setMinValues(1)
           .setMaxValues(1)
           .addOptions(
-            colorItems.slice(0, 25).map((item) => ({
-              label: `${item.name} — ${item.price} VisoPuan`,
-              value: item.itemKey,
-              description: `${formatDurationBadge(item.durationDays)} • ${item.description}`.slice(
-                0,
-                100,
-              ),
-              emoji: item.emoji,
-            })),
+            colorItems.slice(0, 25).map((item) => {
+              const { finalPrice } = formatPriceText(item, settings);
+              return {
+                label: `${item.name} — ${finalPrice} VisoPuan`,
+                value: item.itemKey,
+                description:
+                  `${formatDurationBadge(item.durationDays)} • ${item.description}`.slice(0, 100),
+                emoji: item.emoji,
+              };
+            }),
           ),
       ),
     );

@@ -50,7 +50,7 @@ describe('loadCommands', () => {
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(28);
+    expect(commands.length).toBeGreaterThanOrEqual(31);
     for (const name of [
       'ping',
       'yardım',
@@ -58,6 +58,7 @@ describe('loadCommands', () => {
       'rep-kart',
       'günlük',
       'profil',
+      'rozetler',
       'sıralama',
       'ses',
       'ses-ayar',
@@ -79,7 +80,9 @@ describe('loadCommands', () => {
       'mağaza',
       'mağaza-ayar',
       'özel-rol',
+      'denetim-ayar',
       'dev-test',
+      'VisoProfil Gör',
     ]) {
       expect(client.commands.has(name)).toBe(true);
       const cmd = client.commands.get(name);
