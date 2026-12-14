@@ -156,6 +156,11 @@ export interface BotRepository {
     field: WeeklyCategory,
     limit: number,
   ): Promise<WeeklyUserStats[]>;
+  getWeeklyUserStats(
+    guildId: string,
+    weekKey: string,
+    userId: string,
+  ): Promise<WeeklyUserStats | null>;
 
   // Weekly VisoGazete
   getGazetteConfig(guildId: string): Promise<GazetteConfig | null>;

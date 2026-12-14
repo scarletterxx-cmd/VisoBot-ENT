@@ -147,6 +147,17 @@ export function buildBlindBuddyConfigCard(config: BlindBuddyConfig): ContainerBu
           .setLabel(config.enabled ? 'Sistemi Kapat' : 'Sistemi Aç')
           .setEmoji(config.enabled ? '⏸️' : '▶️')
           .setStyle(config.enabled ? ButtonStyle.Danger : ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId('buddyayar:pair_now')
+          .setLabel('Şimdi Eşleştir')
+          .setEmoji('🎲')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('buddyayar:post_now')
+          .setLabel('Panoyu Gönder')
+          .setEmoji('📤')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(!config.channelId),
       ),
     )
     .addTextDisplayComponents(
@@ -245,6 +256,12 @@ export function buildVibeCheckConfigCard(config: VibeCheckConfig): ContainerBuil
           .setLabel(config.enabled ? 'Vibe Check Kapat' : 'Vibe Check Aç')
           .setEmoji(config.enabled ? '⏸️' : '▶️')
           .setStyle(config.enabled ? ButtonStyle.Danger : ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId('vibeayar:post_now')
+          .setLabel('Şimdi Gönder')
+          .setEmoji('📤')
+          .setStyle(ButtonStyle.Primary)
+          .setDisabled(!config.channelId),
       ),
     )
     .addTextDisplayComponents(

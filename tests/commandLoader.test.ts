@@ -50,9 +50,10 @@ describe('loadCommands', () => {
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(27);
+    expect(commands.length).toBeGreaterThanOrEqual(28);
     for (const name of [
       'ping',
+      'yardım',
       'rep',
       'rep-kart',
       'günlük',

@@ -66,6 +66,24 @@ describe('Starboard, Weekly Champions, and Visored Star Custom Roles', () => {
     expect(standings.repCount[0]?.repCount).toBe(2);
     expect(standings.eventWins[0]?.userId).toBe('u4');
     expect(standings.eventWins[0]?.eventWins).toBe(1);
+
+    const u1Stats = await weekly.getUserWeeklyStats('g1', 'u1', standings.weekKey);
+    expect(u1Stats).toMatchObject({
+      userId: 'u1',
+      messages: 2,
+      voiceMinutes: 15,
+      repCount: 0,
+      eventWins: 0,
+    });
+
+    const ghostStats = await weekly.getUserWeeklyStats('g1', 'u-none', standings.weekKey);
+    expect(ghostStats).toMatchObject({
+      userId: 'u-none',
+      messages: 0,
+      voiceMinutes: 0,
+      repCount: 0,
+      eventWins: 0,
+    });
   });
 
   it('validates hex colors and restricts custom gradient/icon roles to Visored Star members', async () => {

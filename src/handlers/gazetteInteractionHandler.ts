@@ -1,6 +1,11 @@
 import {
+  ActionRowBuilder,
+  ModalBuilder,
   PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
   type ButtonInteraction,
+  type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
@@ -80,6 +85,54 @@ export async function handleGazetteButton(interaction: ButtonInteraction): Promi
     return true;
   }
 
+  if (action === 'add_story_modal') {
+    const modal = new ModalBuilder()
+      .setCustomId('gazete-modal:story')
+      .setTitle('✍️ Gazeteye Özel Haber Ekle')
+      .addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
+            .setCustomId('story_title')
+            .setLabel('Haber Başlığı')
+            .setPlaceholder('Örn: Haftanın Sürpriz Turnuvası!')
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(2)
+            .setMaxLength(80)
+            .setRequired(true),
+        ),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder()
+            .setCustomId('story_body')
+            .setLabel('Haber İçeriği')
+            .setPlaceholder('Kısa, eğlenceli bir sunucu haberi veya duyuru yaz...')
+            .setStyle(TextInputStyle.Paragraph)
+            .setMinLength(4)
+            .setMaxLength(280)
+            .setRequired(true),
+        ),
+      );
+    await interaction.showModal(modal);
+    return true;
+  }
+
+  if (action === 'publish_now') {
+    const res = await client.gazette.publishEdition(client, interaction.guildId, {
+      distributeRewards: false,
+      clearStoriesAfter: false,
+    });
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: res.ok ? '🗞️ Baskı Yayınlandı!' : '❌ Baskı Yayınlanamadı',
+          description: res.message,
+          color: res.ok ? UI_COLORS.emerald : UI_COLORS.rose,
+        }),
+        true,
+      ),
+    );
+    return true;
+  }
+
   const current = await client.gazette.getConfig(interaction.guildId);
   let updated = current;
 
@@ -134,5 +187,66 @@ export async function handleGazetteSelectMenu(
     });
   }
 
+  return true;
+}
+
+export async function handleGazetteModal(interaction: ModalSubmitInteraction): Promise<boolean> {
+  if (interaction.customId !== 'gazete-modal:story') return false;
+  if (!interaction.inGuild() || !interaction.guildId) return true;
+
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: '🔒 Yetki Yetersiz',
+          description:
+            'Gazeteye özel haber eklemek için **Sunucuyu Yönet** yetkisine sahip olmalısın.',
+          color: UI_COLORS.rose,
+        }),
+        true,
+      ),
+    );
+    return true;
+  }
+
+  const client = interaction.client as VisoClient;
+  const title = interaction.fields.getTextInputValue('story_title').trim();
+  const body = interaction.fields.getTextInputValue('story_body').trim();
+
+  const res = await client.gazette.addCustomStory(interaction.guildId, {
+    title,
+    body,
+    authorId: interaction.user.id,
+  });
+
+  if (!res.ok) {
+    await interaction.reply(
+      v2Payload(
+        buildInfoCard({
+          title: '⚠️ Özel Haber Eklenemedi',
+          description: res.message,
+          color: UI_COLORS.rose,
+        }),
+        true,
+      ),
+    );
+    return true;
+  }
+
+  await interaction.reply(
+    v2Payload(
+      buildInfoCard({
+        title: '✅ Özel Haber Eklendi!',
+        description: [
+          `**${title}**`,
+          `> ${body}`,
+          '',
+          `-# Toplam bekleyen özel haber: \`${res.config.customStories.length}\` • Sıradaki baskıda yer alacak.`,
+        ].join('\n'),
+        color: UI_COLORS.emerald,
+      }),
+      true,
+    ),
+  );
   return true;
 }

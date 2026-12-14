@@ -97,17 +97,93 @@ export function buildWeeklyChampionsCard(params: {
     ),
   ];
 
-  return new ContainerBuilder()
+  const container = new ContainerBuilder()
     .setAccentColor(isFinalAnnouncement ? UI_COLORS.gold : UI_COLORS.purple)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent([heading, subtitle].join('\n')))
     .addSeparatorComponents(sep())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(blocks.join('\n\n')))
+    .addSeparatorComponents(sep(false));
+
+  if (!isFinalAnnouncement) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('haftalik:refresh')
+          .setLabel('Tabloyu Yenile')
+          .setEmoji('🔄')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('haftalik:mystats')
+          .setLabel('Bu Haftaki Karnem')
+          .setEmoji('📊')
+          .setStyle(ButtonStyle.Primary),
+      ),
+    );
+  }
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      isFinalAnnouncement
+        ? '-# Yeni hafta Pazartesi 00:00 itibarıyla sıfırdan başlar — tüm şampiyonları tebrikler!'
+        : '-# Canlı tabloyu istediğin zaman `/haftanın-yıldızları` komutuyla takip edebilirsin.',
+    ),
+  );
+
+  return container;
+}
+
+function formatGapToLeader(
+  userId: string,
+  userValue: number,
+  leader: WeeklyUserStats | undefined,
+  leaderValue: number,
+  formatDiff: (diff: number) => string,
+): string {
+  if (!leader || leaderValue <= 0) return '*(henüz lider yok)*';
+  if (leader.userId === userId && userValue > 0) return '👑 **Şu an 1. sıradasın!**';
+  const gap = Math.max(1, leaderValue - userValue + 1);
+  return `*(1. olmak için \`+${formatDiff(gap)}\`)*`;
+}
+
+export function buildWeeklyPersonalStatsCard(params: {
+  weekKey: string;
+  userId: string;
+  displayName: string;
+  stats: WeeklyUserStats;
+  standings: WeeklyStandings;
+  rewardPoints: number;
+}): ContainerBuilder {
+  const { weekKey, userId, displayName, stats, standings, rewardPoints } = params;
+  const msgLeader = standings.messages[0];
+  const voiceLeader = standings.voiceMinutes[0];
+  const repLeader = standings.repCount[0];
+  const eventLeader = standings.eventWins[0];
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.purple)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `## 📊 Haftalık Yıldızlar Karnesi • \`${weekKey}\``,
+          `**${displayName}** için bu haftaki yarış durumu:`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 💬 **Mesaj:** \`${stats.messages}\` ${formatGapToLeader(userId, stats.messages, msgLeader, msgLeader?.messages ?? 0, (d) => `${d} mesaj`)}`,
+          `> 🎙️ **Ses Süresi:** \`${formatMinutesTr(stats.voiceMinutes)}\` ${formatGapToLeader(userId, stats.voiceMinutes, voiceLeader, voiceLeader?.voiceMinutes ?? 0, (d) => formatMinutesTr(d))}`,
+          `> ⭐ **Alınan Rep:** \`${stats.repCount}\` ${formatGapToLeader(userId, stats.repCount, repLeader, repLeader?.repCount ?? 0, (d) => `${d} rep`)}`,
+          `> 🎪 **Etkinlik Zaferi:** \`${stats.eventWins}\` ${formatGapToLeader(userId, stats.eventWins, eventLeader, eventLeader?.eventWins ?? 0, (d) => `${d} zafer`)}`,
+        ].join('\n'),
+      ),
+    )
     .addSeparatorComponents(sep(false))
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        isFinalAnnouncement
-          ? '-# Yeni hafta Pazartesi 00:00 itibarıyla sıfırdan başlar — tüm şampiyonları tebrikler!'
-          : '-# Canlı tabloyu istediğin zaman `/haftanın-yıldızları` komutuyla takip edebilirsin.',
+        `-# Her Pazar 21:00'da 4 kategorinin 1. şampiyonlarına +${rewardPoints} ${ECONOMY_CONFIG.currencyName} dağıtılır.`,
       ),
     );
 }

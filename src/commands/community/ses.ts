@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { escapeMarkdown, SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
@@ -36,6 +36,7 @@ export const sesCommand: SlashCommand = {
 
     const card = buildVoiceStatusCard({
       userId: interaction.user.id,
+      displayName: escapeMarkdown(interaction.user.displayName),
       profile,
       settings,
       userStatusText,

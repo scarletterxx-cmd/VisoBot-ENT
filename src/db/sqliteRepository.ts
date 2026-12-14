@@ -1375,6 +1375,43 @@ export class SqliteRepository implements BotRepository {
     );
   }
 
+  getWeeklyUserStats(
+    guildId: string,
+    weekKey: string,
+    userId: string,
+  ): Promise<WeeklyUserStats | null> {
+    const row = this.db
+      .prepare(
+        `SELECT guild_id, week_key, user_id, messages, voice_minutes, rep_count, event_wins, updated_at
+         FROM weekly_stats
+         WHERE guild_id = ? AND week_key = ? AND user_id = ?`,
+      )
+      .get(guildId, weekKey, userId) as
+      | {
+          guild_id: string;
+          week_key: string;
+          user_id: string;
+          messages: number;
+          voice_minutes: number;
+          rep_count: number;
+          event_wins: number;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+    return Promise.resolve({
+      guildId: row.guild_id,
+      weekKey: row.week_key,
+      userId: row.user_id,
+      messages: row.messages,
+      voiceMinutes: row.voice_minutes,
+      repCount: row.rep_count,
+      eventWins: row.event_wins,
+      updatedAt: row.updated_at,
+    });
+  }
+
   getGazetteConfig(guildId: string): Promise<GazetteConfig | null> {
     const row = this.db.prepare('SELECT * FROM gazette_configs WHERE guild_id = ?').get(guildId) as
       | {

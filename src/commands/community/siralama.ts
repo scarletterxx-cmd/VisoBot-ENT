@@ -36,7 +36,10 @@ export const siralamaCommand: SlashCommand = {
 
     const category = (interaction.options.getString('kategori') ?? 'rep') as LeaderboardCategory;
     const client = interaction.client as VisoClient;
-    const entries = await client.engagement.getLeaderboard(interaction.guildId, category, 10);
+    const [entries, viewerRank] = await Promise.all([
+      client.engagement.getLeaderboard(interaction.guildId, category, 10),
+      client.engagement.getLeaderboardRank(interaction.guildId, interaction.user.id, category),
+    ]);
     const [leaderAvatarUrl, displayNames] = await Promise.all([
       entries[0]
         ? client.users
@@ -55,6 +58,7 @@ export const siralamaCommand: SlashCommand = {
       viewerUserId: interaction.user.id,
       guildName: interaction.guild?.name,
       displayNames,
+      viewerRank,
     });
 
     await interaction.reply(v2Payload(card));

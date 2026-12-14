@@ -64,12 +64,14 @@ export function buildNumberGuessStartCard(params: {
 
 export function buildNumberGuessWinCard(params: {
   winnerId: string;
+  winnerName?: string;
   secret: number;
   attempts: number;
   elapsedMs?: number;
   rewardPoints: number;
   totalVisoPoints: number;
 }): ContainerBuilder {
+  const winnerLabel = params.winnerName ? `**${params.winnerName}**` : `<@${params.winnerId}>`;
   const speedLine =
     params.elapsedMs !== undefined
       ? `> ⚡ **Süre:** \`${(params.elapsedMs / 1000).toFixed(1)} saniye\``
@@ -78,9 +80,7 @@ export function buildNumberGuessWinCard(params: {
     .setAccentColor(UI_COLORS.emerald)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        [`## 🎉 Doğru Sayı Bulundu!`, `<@${params.winnerId}> gizli sayıyı doğru tahmin etti!`].join(
-          '\n',
-        ),
+        [`## 🎉 Doğru Sayı Bulundu!`, `${winnerLabel} gizli sayıyı doğru tahmin etti!`].join('\n'),
       ),
     )
     .addSeparatorComponents(sep())
@@ -242,6 +242,7 @@ export function buildWordHintCard(params: {
 export function buildQuickEventWinCard(params: {
   eventType: QuickEventType;
   winnerId: string;
+  winnerName?: string;
   answerDisplay: string;
   attempts: number;
   elapsedMs?: number;
@@ -249,6 +250,7 @@ export function buildQuickEventWinCard(params: {
   totalVisoPoints: number;
 }): ContainerBuilder {
   const meta = QUICK_EVENT_META[params.eventType];
+  const winnerLabel = params.winnerName ? `**${params.winnerName}**` : `<@${params.winnerId}>`;
   const speedLine =
     params.elapsedMs !== undefined
       ? `> ⚡ **Cevap Süresi:** \`${(params.elapsedMs / 1000).toFixed(1)} saniye\``
@@ -257,7 +259,7 @@ export function buildQuickEventWinCard(params: {
     .setAccentColor(UI_COLORS.emerald)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        [`## 🎉 ${meta.title} Kazananı!`, `<@${params.winnerId}> doğru cevabı bildi!`].join('\n'),
+        [`## 🎉 ${meta.title} Kazananı!`, `${winnerLabel} doğru cevabı bildi!`].join('\n'),
       ),
     )
     .addSeparatorComponents(sep())
@@ -337,6 +339,26 @@ export function buildEventConfigCard(settings: GuildSettings): ContainerBuilder 
       ),
     )
     .addSeparatorComponents(sep(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('etkinlikayar:toggle_enabled')
+          .setLabel(settings.guessEnabled ? 'Otomatik: Açık' : 'Otomatik: Kapalı')
+          .setEmoji('🎪')
+          .setStyle(settings.guessEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('etkinlikayar:toggle_mode')
+          .setLabel(settings.autoEventMode === 'guess_only' ? 'Mod: Sadece Sayı' : 'Mod: Karışık')
+          .setEmoji('🔀')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('etkinlikayar:start_now')
+          .setLabel('Şimdi Başlat (Etiketsiz)')
+          .setEmoji('🎲')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(!settings.eventChannelId),
+      ),
+    )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '-# Etkinlikler: `/etkinlik sayı-tahmini`, `/etkinlik kelime`, `/etkinlik matematik`, `/etkinlik bilgi`, `/etkinlik rastgele`, `/etkinlik durdur` (manuel başlatmalarda rol etiketi atılmaz).',

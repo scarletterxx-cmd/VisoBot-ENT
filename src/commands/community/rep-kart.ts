@@ -132,7 +132,10 @@ export const repKartCommand: SlashCommand = {
           repCardImageUrl: profile.repCardImageUrl,
           repCardImageData: profile.repCardImageData,
           isPreview: true,
-          sourceLabel: 'Önizleme • Birisi sana rep verdiğinde kartın bu şekilde görünür',
+          sourceLabel:
+            target.id === interaction.user.id
+              ? 'Önizleme • /rep-kart ayarla veya /profil → 🎨 Rep Kartım ile düzenleyebilirsin'
+              : 'Önizleme • Birisi bu üyeye rep verdiğinde kart bu şekilde görünür',
         },
         true,
       );

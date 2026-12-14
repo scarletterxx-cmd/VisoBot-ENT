@@ -1,8 +1,14 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { escapeMarkdown, SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
 import type { SlashCommand } from '../../types/command.js';
 import { formatDurationTr } from '../../utils/time.js';
-import { buildDailyCard, buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
+import {
+  buildDailyAlreadyClaimedCard,
+  buildDailyCard,
+  buildInfoCard,
+  UI_COLORS,
+  v2Payload,
+} from '../../utils/ui.js';
 
 export const gunlukCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -25,14 +31,10 @@ export const gunlukCommand: SlashCommand = {
 
     if (!result.ok) {
       const remaining = formatDurationTr(result.remainingMs);
-      const card = buildInfoCard({
-        title: '⏳ Bugünkü Ödül Alındı',
-        description: [
-          `Bugünkü **+5 VisoPuan** ödülünü zaten aldın!`,
-          `> 🔥 **Mevcut Serin:** \`${result.streakCount} gün\``,
-          `> 🕒 **Sonraki Ödül:** \`${remaining}\``,
-        ].join('\n'),
-        color: UI_COLORS.amber,
+      const card = buildDailyAlreadyClaimedCard({
+        streakCount: result.streakCount,
+        remainingMs: result.remainingMs,
+        remainingLabel: remaining,
       });
       await interaction.reply(v2Payload(card, true));
       return;
@@ -40,6 +42,7 @@ export const gunlukCommand: SlashCommand = {
 
     const card = buildDailyCard({
       userId: interaction.user.id,
+      displayName: escapeMarkdown(interaction.user.displayName),
       avatarUrl: interaction.user.displayAvatarURL(),
       basePoints: result.basePoints,
       milestoneBonus: result.milestoneBonus,

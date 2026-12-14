@@ -97,11 +97,16 @@ export function buildRoomShopCard(params: {
 export function buildRoomControlPanel(
   room: PrivateRoom,
   ownerAvatarUrl?: string,
+  options?: { memberCount?: number },
 ): ContainerBuilder {
   const expiresUnix = Math.floor(room.expiresAt / 1000);
   const lockLabel = room.isLocked ? '🔒 Kilitli' : '🔓 Açık';
   const visibilityLabel = room.isHidden ? '🙈 Gizli' : '👁️ Herkese Açık';
   const limitLabel = room.userLimit === 0 ? 'Limitsiz' : `${room.userLimit} kişi`;
+  const liveMemberBadge =
+    options?.memberCount !== undefined
+      ? `  •  🎧 **İçeride:** \`${options.memberCount} kişi\``
+      : '';
   const moderatorLabel =
     room.moderatorUserIds.length > 0
       ? room.moderatorUserIds.map((id) => `<@${id}>`).join(', ')
@@ -134,7 +139,7 @@ export function buildRoomControlPanel(
           `> 👑 **Oda Sahibi:** <@${room.ownerId}>`,
           `> 🛡️ **Moderatörler (${room.moderatorUserIds.length}/${ECONOMY_CONFIG.privateRooms.maxModerators}):** ${moderatorLabel}`,
           `> 🏷️ **Oda İsmi:** \`${room.channelName}\``,
-          `> 📊 **Durum:** ${lockLabel}  •  ${visibilityLabel}  •  👥 **Limit:** \`${limitLabel}\``,
+          `> 📊 **Durum:** ${lockLabel}  •  ${visibilityLabel}  •  👥 **Limit:** \`${limitLabel}\`${liveMemberBadge}`,
           `> 🔑 **Özel İzinli:** \`${room.allowedUserIds.length}\`  •  🚫 **Engellenen:** \`${room.bannedUserIds.length}\``,
           `> ⏳ **Bitiş Süresi:** <t:${expiresUnix}:R> (<t:${expiresUnix}:f>)`,
         ].join('\n'),
@@ -199,13 +204,78 @@ export function buildRoomControlPanel(
           .setStyle(ButtonStyle.Danger),
       ),
     )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:extend_menu:${room.channelId}`)
+          .setLabel('Süreyi Uzat')
+          .setEmoji('⏳')
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`oda:refresh:${room.channelId}`)
+          .setLabel('Paneli Yenile')
+          .setEmoji('🔄')
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Bu panel oda sahibi ve moderatörleri tarafından kullanılabilir. Moderatör yönetimi, devir ve silme yalnızca oda sahibine aittir. Süre uzatmak için: `/oda uzat`',
+        '-# Bu panel oda sahibi ve moderatörleri tarafından kullanılabilir. Süre uzatma, moderatör yönetimi, devir ve silme yalnızca oda sahibine aittir.',
       ),
     );
 
   return container;
+}
+
+export function buildRoomExtendCard(params: {
+  room: PrivateRoom;
+  visoPoints: number;
+  settings: GuildSettings;
+}): ContainerBuilder {
+  const { room, visoPoints, settings } = params;
+  const expiresUnix = Math.floor(room.expiresAt / 1000);
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.emerald)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          '### ⏳ Özel Oda Süresini Uzat',
+          `<#${room.channelId}> (\`${room.channelName}\`) için ek süre paketi seç:`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> ⏳ **Mevcut Bitiş:** <t:${expiresUnix}:R> (<t:${expiresUnix}:f>)`,
+          `> 💎 **Bakiyen:** \`${visoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:extend_buy:1:${room.channelId}`)
+          .setLabel(`+1 Gün (${settings.roomPrice1d} VP)`)
+          .setEmoji('⚡')
+          .setStyle(ButtonStyle.Primary)
+          .setDisabled(visoPoints < settings.roomPrice1d),
+        new ButtonBuilder()
+          .setCustomId(`oda:extend_buy:7:${room.channelId}`)
+          .setLabel(`+7 Gün (${settings.roomPrice7d} VP)`)
+          .setEmoji('🔥')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(visoPoints < settings.roomPrice7d),
+        new ButtonBuilder()
+          .setCustomId(`oda:extend_buy:30:${room.channelId}`)
+          .setLabel(`+30 Gün (${settings.roomPrice30d} VP)`)
+          .setEmoji('👑')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(visoPoints < settings.roomPrice30d),
+      ),
+    );
 }
 
 export function buildRoomUserSelectCard(params: {

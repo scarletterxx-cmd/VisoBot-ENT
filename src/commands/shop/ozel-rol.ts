@@ -4,6 +4,7 @@ import { ECONOMY_CONFIG } from '../../config/economy.js';
 import { CUSTOM_ROLE_ITEM_KEY } from '../../config/shopCatalog.js';
 import { downloadRoleIconBuffer, parseHexColor } from '../../services/shopService.js';
 import type { SlashCommand } from '../../types/command.js';
+import { buildCustomRoleDeleteConfirmCard, buildCustomRoleStatusCard } from '../../utils/shopUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
 
 export const ozelRolCommand: SlashCommand = {
@@ -145,11 +146,14 @@ export const ozelRolCommand: SlashCommand = {
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'durum') {
-      const purchase = await client.shop.getActivePurchaseByItem(
-        interaction.guildId,
-        interaction.user.id,
-        CUSTOM_ROLE_ITEM_KEY,
-      );
+      const [purchase, item] = await Promise.all([
+        client.shop.getActivePurchaseByItem(
+          interaction.guildId,
+          interaction.user.id,
+          CUSTOM_ROLE_ITEM_KEY,
+        ),
+        client.shop.getItem(interaction.guildId, CUSTOM_ROLE_ITEM_KEY),
+      ]);
       if (!purchase || !purchase.roleId) {
         await interaction.reply(
           v2Payload(
@@ -168,26 +172,22 @@ export const ozelRolCommand: SlashCommand = {
       const role = await interaction.guild.roles.fetch(purchase.roleId).catch(() => null);
       const primaryHex = role
         ? `#${role.colors.primaryColor.toString(16).padStart(6, '0').toUpperCase()}`
-        : '`Bilinmiyor`';
+        : 'Bilinmiyor';
       const secondaryHex =
         role && role.colors.secondaryColor !== null
-          ? ` → \`#${role.colors.secondaryColor.toString(16).padStart(6, '0').toUpperCase()}\` *(Gradyan)*`
-          : '';
-      const expiry =
-        purchase.expiresAt === null ? '`Kalıcı`' : `<t:${Math.floor(purchase.expiresAt / 1000)}:R>`;
+          ? `#${role.colors.secondaryColor.toString(16).padStart(6, '0').toUpperCase()}`
+          : null;
+      const iconLabel = role?.unicodeEmoji ?? (role?.icon ? 'Özel Görsel ✅' : 'Yok');
 
       await interaction.reply(
         v2Payload(
-          buildInfoCard({
-            title: '👑 Kişisel Özel Rol Durumun',
-            description: [
-              `> 🏷️ **Rol:** <@&${purchase.roleId}>`,
-              `> 🎨 **Renk:** \`${primaryHex}\`${secondaryHex}`,
-              `> 🖼️ **İkon:** ${role?.unicodeEmoji ?? (role?.icon ? 'Özel Görsel ✅' : 'Yok')}`,
-              `> ⏳ **Bitiş:** ${expiry}`,
-            ].join('\n'),
-            color: UI_COLORS.purple,
-            footer: 'Ücretsiz düzenlemek için /özel-rol düzenle kullanabilirsin.',
+          buildCustomRoleStatusCard({
+            roleId: purchase.roleId,
+            primaryHex,
+            secondaryHex,
+            iconLabel,
+            expiresAt: purchase.expiresAt,
+            extendPrice: item?.price ?? null,
           }),
           true,
         ),
@@ -196,17 +196,26 @@ export const ozelRolCommand: SlashCommand = {
     }
 
     if (sub === 'sil') {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const res = await client.shop.deleteCustomRole(interaction.guild, interaction.user.id);
-      await interaction.editReply(
-        v2Payload(
-          buildInfoCard({
-            title: res.ok ? '🗑️ Özel Rol Silindi' : 'ℹ️ Bilgi',
-            description: res.message,
-            color: res.ok ? UI_COLORS.amber : UI_COLORS.rose,
-          }),
-        ),
+      const purchase = await client.shop.getActivePurchaseByItem(
+        interaction.guildId,
+        interaction.user.id,
+        CUSTOM_ROLE_ITEM_KEY,
       );
+      if (!purchase || !purchase.roleId) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: 'ℹ️ Kişisel Özel Rolün Yok',
+              description: 'Silinecek aktif bir kişisel özel rolün bulunmuyor.',
+              color: UI_COLORS.amber,
+            }),
+            true,
+          ),
+        );
+        return;
+      }
+
+      await interaction.reply(v2Payload(buildCustomRoleDeleteConfirmCard(purchase.roleId), true));
       return;
     }
 

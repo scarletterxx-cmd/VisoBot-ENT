@@ -16,7 +16,9 @@ export async function postControlPanelInRoomChannel(
     const channel = await client.channels.fetch(room.channelId);
     if (!channel || channel.type !== ChannelType.GuildVoice) return null;
 
-    const panel = buildRoomControlPanel(room, ownerAvatarUrl);
+    const panel = buildRoomControlPanel(room, ownerAvatarUrl, {
+      memberCount: channel.members.size,
+    });
     const sent = await channel.send({
       ...v2Payload(panel),
       allowedMentions: { users: [room.ownerId] },
@@ -41,7 +43,9 @@ export async function refreshControlPanelMessage(
     if (!msg) return;
 
     await msg.edit({
-      components: [buildRoomControlPanel(room, ownerAvatarUrl)],
+      components: [
+        buildRoomControlPanel(room, ownerAvatarUrl, { memberCount: channel.members.size }),
+      ],
     });
   } catch (err) {
     logger.debug({ err, channelId: room.channelId }, 'Could not refresh room control message');
@@ -193,8 +197,17 @@ export const odaCommand: SlashCommand = {
       }
 
       const owner = await client.users.fetch(room.ownerId).catch(() => null);
+      const memberCount =
+        channelExists.type === ChannelType.GuildVoice ? channelExists.members.size : undefined;
       await interaction.reply(
-        v2Payload(buildRoomControlPanel(room, owner?.displayAvatarURL()), true),
+        v2Payload(
+          buildRoomControlPanel(
+            room,
+            owner?.displayAvatarURL(),
+            memberCount !== undefined ? { memberCount } : undefined,
+          ),
+          true,
+        ),
       );
       return;
     }
@@ -215,7 +228,21 @@ export const odaCommand: SlashCommand = {
 
       const avatarUrl = interaction.user.displayAvatarURL();
       await refreshControlPanelMessage(client, result.room, avatarUrl);
-      await interaction.reply(v2Payload(buildRoomControlPanel(result.room, avatarUrl), true));
+      const roomCh = await interaction.guild.channels
+        .fetch(result.room.channelId)
+        .catch(() => null);
+      const memberCount =
+        roomCh && roomCh.type === ChannelType.GuildVoice ? roomCh.members.size : undefined;
+      await interaction.reply(
+        v2Payload(
+          buildRoomControlPanel(
+            result.room,
+            avatarUrl,
+            memberCount !== undefined ? { memberCount } : undefined,
+          ),
+          true,
+        ),
+      );
     }
   },
 };

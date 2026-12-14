@@ -336,6 +336,21 @@ export function buildGazetteAdminPanelCard(config: GazetteConfig): ContainerBuil
           ),
       ),
     )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:add_story_modal')
+          .setLabel('Hızlı Haber Ekle')
+          .setEmoji('✍️')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('gazeteayar:publish_now')
+          .setLabel('Şimdi Bas')
+          .setEmoji('🗞️')
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(!config.channelId),
+      ),
+    )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '-# Detaylı düzenleme: `/gazete-ayar kimlik` · `/gazete-ayar takvim` · `/gazete-ayar kose` · `/gazete-ayar haber-ekle` · `/gazete-ayar yayinla`',

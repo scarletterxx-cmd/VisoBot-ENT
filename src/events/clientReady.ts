@@ -1,4 +1,4 @@
-import { Events } from 'discord.js';
+import { ActivityType, Events } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { refreshControlPanelMessage } from '../commands/rooms/oda.js';
 import { buildDefaultShopItems, KNOWN_GUILD_DEFAULTS } from '../config/shopCatalog.js';
@@ -7,6 +7,14 @@ import { logger } from '../utils/logger.js';
 import { rescheduleGuildNumberGuess } from '../utils/numberGuessDispatcher.js';
 import { buildRoomInfoGuideCard } from '../utils/roomUi.js';
 import { syncPublicShopMessage } from '../utils/shopShowcase.js';
+
+const PRESENCE_ROTATION = [
+  '/yardım • VisoPuan & Localar',
+  '/gazete • Haftalık VisoGazete',
+  '/mağaza • Visored Star & Özel Rol',
+  '/eslesme • Haftalık Eşleşme',
+  '/vibe • Akşam Vibe Check',
+] as const;
 
 export const clientReadyEvent: BotEvent<Events.ClientReady> = {
   name: Events.ClientReady,
@@ -21,6 +29,15 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
       },
       'VisoBot is online and ready',
     );
+
+    let presenceIdx = 0;
+    const applyPresence = () => {
+      const text = PRESENCE_ROTATION[presenceIdx % PRESENCE_ROTATION.length]!;
+      presenceIdx += 1;
+      readyClient.user.setActivity(text, { type: ActivityType.Watching });
+    };
+    applyPresence();
+    setInterval(applyPresence, 5 * 60 * 1000).unref();
 
     for (const guild of client.guilds.cache.values()) {
       await client.shop.seedDefaultItems(buildDefaultShopItems(guild.id));

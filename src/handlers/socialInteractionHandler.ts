@@ -45,11 +45,70 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
     }
 
     if (namespace === 'buddyayar') {
+      if (action === 'pair_now') {
+        const res = await client.blindBuddy.runPairing(interaction.guildId);
+        if (!res.ok) {
+          await interaction.reply(
+            v2Payload(
+              buildInfoCard({
+                title: '⚠️ Eşleştirme Yapılamadı',
+                description: res.message,
+                color: UI_COLORS.rose,
+              }),
+              true,
+            ),
+          );
+          return true;
+        }
+        await client.blindBuddy.postBuddyBoard(client, interaction.guildId);
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '🤝 Eşleştirme Tamamlandı!',
+              description: `Havuzdaki üyelerden **${res.createdPairs.length}** yeni grup oluşturuldu ve görevleri dağıtıldı!`,
+              color: UI_COLORS.emerald,
+            }),
+            true,
+          ),
+        );
+        return true;
+      }
+
+      if (action === 'post_now') {
+        const res = await client.blindBuddy.postBuddyBoard(client, interaction.guildId);
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: res.ok ? '✅ Eşleşme Panosu Gönderildi' : '❌ Gönderilemedi',
+              description: res.message,
+              color: res.ok ? UI_COLORS.emerald : UI_COLORS.rose,
+            }),
+            true,
+          ),
+        );
+        return true;
+      }
+
       const current = await client.blindBuddy.getConfig(interaction.guildId);
       const updated = await client.blindBuddy.updateConfig(interaction.guildId, {
         enabled: !current.enabled,
       });
       await interaction.update({ components: [buildBlindBuddyConfigCard(updated)] });
+      return true;
+    }
+
+    if (action === 'post_now') {
+      const res = await client.vibeCheck.postDailyCard(client, interaction.guildId);
+      await interaction.reply(
+        v2Payload(
+          buildInfoCard({
+            title: res.ok ? '🌡️ Vibe Check Gönderildi!' : '❌ Gönderilemedi',
+            description: res.message,
+            color: res.ok ? UI_COLORS.emerald : UI_COLORS.rose,
+          }),
+          true,
+        ),
+      );
       return true;
     }
 
@@ -84,12 +143,14 @@ export async function handleSocialButton(interaction: ButtonInteraction): Promis
     });
 
     const moodMeta = VIBE_MOODS.find((m) => m.key === mood);
+    const profile = await client.engagement.getProfile(interaction.guildId, interaction.user.id);
+    const starTarget = ECONOMY_CONFIG.shop.defaultSpecialRolePrice;
     const rewardText =
       res.awardedPoints > 0
-        ? `\n🎁 **+${res.awardedPoints} ${ECONOMY_CONFIG.currencyName}** hesabına eklendi!`
+        ? `\n> 🎁 **+${res.awardedPoints} ${ECONOMY_CONFIG.currencyName}** hesabına eklendi!\n> 💎 **Güncel Bakiye:** \`${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}\`  •  🌟 **Visored Star:** \`${profile.visoPoints}/${starTarget} VP\``
         : res.changedMood
-          ? '\n🔄 Ruh halin güncellendi!'
-          : '\n✅ Bugünkü oyun zaten kayıtlı.';
+          ? `\n> 🔄 Ruh halin güncellendi!  •  💎 **Bakiye:** \`${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}\``
+          : `\n> ✅ Bugünkü oyun zaten kayıtlı.  •  💎 **Bakiye:** \`${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}\``;
 
     await interaction.followUp(
       v2Payload(

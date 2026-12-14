@@ -12,7 +12,12 @@ import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import { CUSTOM_ROLE_ITEM_KEY } from '../config/shopCatalog.js';
 import { downloadRoleIconBuffer, parseHexColor } from '../services/shopService.js';
-import { buildShopCard, type ShopTab } from '../utils/shopUi.js';
+import {
+  buildCustomRoleDeleteConfirmCard,
+  buildCustomRoleStatusCard,
+  buildShopCard,
+  type ShopTab,
+} from '../utils/shopUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
 
 function buildCustomRoleCreateModal(): ModalBuilder {
@@ -58,6 +63,64 @@ function buildCustomRoleCreateModal(): ModalBuilder {
           .setMaxLength(300)
           .setRequired(false),
       ),
+    );
+}
+
+function buildCustomRoleEditModal(defaults: {
+  name: string;
+  primaryHex: string;
+  secondaryHex: string | null;
+  unicodeEmoji: string | null;
+}): ModalBuilder {
+  const secondaryInput = new TextInputBuilder()
+    .setCustomId('secondary_color')
+    .setLabel('2. Gradyan Rengi (Boş bırakırsan düz renk)')
+    .setPlaceholder('#6C5CE7 (düz renk için boş bırak)')
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(7)
+    .setRequired(false);
+  if (defaults.secondaryHex) {
+    secondaryInput.setValue(defaults.secondaryHex);
+  }
+
+  const iconInput = new TextInputBuilder()
+    .setCustomId('icon_input')
+    .setLabel('İkon: Emoji, https:// URL veya "kaldır"')
+    .setPlaceholder('Değiştirmemek için boş bırak, silmek için: kaldır')
+    .setStyle(TextInputStyle.Short)
+    .setMaxLength(300)
+    .setRequired(false);
+  if (defaults.unicodeEmoji) {
+    iconInput.setValue(defaults.unicodeEmoji);
+  }
+
+  return new ModalBuilder()
+    .setCustomId('magaza-custom-role:edit')
+    .setTitle('✏️ Kişisel Özel Rolü Düzenle')
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('role_name')
+          .setLabel('Rol Adı (1-50 karakter)')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(1)
+          .setMaxLength(50)
+          .setValue(defaults.name.slice(0, 50))
+          .setRequired(true),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId('primary_color')
+          .setLabel('Ana Renk (Hex Kodu)')
+          .setPlaceholder('#FF2E93')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(6)
+          .setMaxLength(7)
+          .setValue(defaults.primaryHex)
+          .setRequired(true),
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(secondaryInput),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(iconInput),
     );
 }
 
@@ -154,12 +217,162 @@ async function replyWithPurchaseOutcome(
 
 export async function handleShopButton(interaction: ButtonInteraction): Promise<boolean> {
   const [namespace, action, arg] = interaction.customId.split(':');
-  if (namespace !== 'magaza' && namespace !== 'magaza-buy' && namespace !== 'magaza-pub') {
+  if (
+    namespace !== 'magaza' &&
+    namespace !== 'magaza-buy' &&
+    namespace !== 'magaza-pub' &&
+    namespace !== 'ozelrol'
+  ) {
     return false;
   }
 
   if (!interaction.inGuild() || !interaction.guild || !interaction.guildId) return true;
   const client = interaction.client as VisoClient;
+
+  if (namespace === 'ozelrol') {
+    if (action === 'status') {
+      const [purchase, item] = await Promise.all([
+        client.shop.getActivePurchaseByItem(
+          interaction.guildId,
+          interaction.user.id,
+          CUSTOM_ROLE_ITEM_KEY,
+        ),
+        client.shop.getItem(interaction.guildId, CUSTOM_ROLE_ITEM_KEY),
+      ]);
+      if (!purchase || !purchase.roleId) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '👑 Kişisel Özel Rolün Yok',
+              description:
+                'Aktif bir kişisel özel rolün bulunmuyor. **🌟 Visored Star** isen mağazadaki **Kişisel Özel Rol** butonundan veya `/özel-rol oluştur` komutuyla açabilirsin.',
+              color: UI_COLORS.amber,
+            }),
+            true,
+          ),
+        );
+        return true;
+      }
+
+      const role = await interaction.guild.roles.fetch(purchase.roleId).catch(() => null);
+      const primaryHex = role
+        ? `#${role.colors.primaryColor.toString(16).padStart(6, '0').toUpperCase()}`
+        : 'Bilinmiyor';
+      const secondaryHex =
+        role && role.colors.secondaryColor !== null
+          ? `#${role.colors.secondaryColor.toString(16).padStart(6, '0').toUpperCase()}`
+          : null;
+      const iconLabel = role?.unicodeEmoji ?? (role?.icon ? 'Özel Görsel ✅' : 'Yok');
+
+      await interaction.reply(
+        v2Payload(
+          buildCustomRoleStatusCard({
+            roleId: purchase.roleId,
+            primaryHex,
+            secondaryHex,
+            iconLabel,
+            expiresAt: purchase.expiresAt,
+            extendPrice: item?.price ?? null,
+          }),
+          true,
+        ),
+      );
+      return true;
+    }
+
+    if (action === 'edit_modal') {
+      const purchase = await client.shop.getActivePurchaseByItem(
+        interaction.guildId,
+        interaction.user.id,
+        CUSTOM_ROLE_ITEM_KEY,
+      );
+      if (!purchase || !purchase.roleId) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '👑 Kişisel Özel Rolün Yok',
+              description: 'Düzenlenecek aktif bir kişisel özel rolün bulunmuyor.',
+              color: UI_COLORS.amber,
+            }),
+            true,
+          ),
+        );
+        return true;
+      }
+
+      const role = await interaction.guild.roles.fetch(purchase.roleId).catch(() => null);
+      if (!role) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: '⚠️ Rol Bulunamadı',
+              description: 'Kişisel rolün Discord sunucusunda bulunamadı.',
+              color: UI_COLORS.rose,
+            }),
+            true,
+          ),
+        );
+        return true;
+      }
+
+      const primaryHex = `#${role.colors.primaryColor.toString(16).padStart(6, '0').toUpperCase()}`;
+      const secondaryHex =
+        role.colors.secondaryColor !== null
+          ? `#${role.colors.secondaryColor.toString(16).padStart(6, '0').toUpperCase()}`
+          : null;
+
+      await interaction.showModal(
+        buildCustomRoleEditModal({
+          name: role.name,
+          primaryHex,
+          secondaryHex,
+          unicodeEmoji: role.unicodeEmoji,
+        }),
+      );
+      return true;
+    }
+
+    if (action === 'delete_ask') {
+      const purchase = await client.shop.getActivePurchaseByItem(
+        interaction.guildId,
+        interaction.user.id,
+        CUSTOM_ROLE_ITEM_KEY,
+      );
+      if (!purchase || !purchase.roleId) {
+        await interaction.reply(
+          v2Payload(
+            buildInfoCard({
+              title: 'ℹ️ Kişisel Özel Rolün Yok',
+              description: 'Silinecek aktif bir kişisel özel rolün bulunmuyor.',
+              color: UI_COLORS.amber,
+            }),
+            true,
+          ),
+        );
+        return true;
+      }
+
+      await interaction.reply(v2Payload(buildCustomRoleDeleteConfirmCard(purchase.roleId), true));
+      return true;
+    }
+
+    if (action === 'delete_confirm') {
+      await interaction.deferUpdate();
+      const res = await client.shop.deleteCustomRole(interaction.guild, interaction.user.id);
+      await interaction.editReply({
+        components: [
+          buildInfoCard({
+            title: res.ok ? '🗑️ Özel Rol Silindi' : 'ℹ️ Bilgi',
+            description: res.message,
+            color: res.ok ? UI_COLORS.amber : UI_COLORS.rose,
+          }),
+        ],
+      });
+      return true;
+    }
+
+    return true;
+  }
 
   // Public permanent showcase actions (always reply ephemerally, never mutate the public message)
   if (namespace === 'magaza-pub') {
@@ -357,13 +570,17 @@ async function handleCustomRoleBuyButton(interaction: ButtonInteraction): Promis
 }
 
 export async function handleShopModal(interaction: ModalSubmitInteraction): Promise<boolean> {
-  if (interaction.customId !== 'magaza-custom-role:create') {
+  if (
+    interaction.customId !== 'magaza-custom-role:create' &&
+    interaction.customId !== 'magaza-custom-role:edit'
+  ) {
     return false;
   }
   if (!interaction.inGuild() || !interaction.guild || !interaction.guildId) return true;
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const client = interaction.client as VisoClient;
+  const isEdit = interaction.customId === 'magaza-custom-role:edit';
 
   const name = interaction.fields.getTextInputValue('role_name').trim();
   const primaryRaw = interaction.fields.getTextInputValue('primary_color').trim();
@@ -404,8 +621,12 @@ export async function handleShopModal(interaction: ModalSubmitInteraction): Prom
 
   let iconBuffer: Buffer | null = null;
   let unicodeEmoji: string | null = null;
+  let clearIcon = false;
   if (iconRaw.length > 0) {
-    if (iconRaw.startsWith('https://') || iconRaw.startsWith('http://')) {
+    const normalizedIcon = iconRaw.toLocaleLowerCase('tr-TR');
+    if (isEdit && (normalizedIcon === 'kaldır' || normalizedIcon === 'kaldir' || iconRaw === '-')) {
+      clearIcon = true;
+    } else if (iconRaw.startsWith('https://') || iconRaw.startsWith('http://')) {
       const downloaded = await downloadRoleIconBuffer(iconRaw);
       if (!downloaded.ok) {
         await interaction.editReply(
@@ -423,6 +644,52 @@ export async function handleShopModal(interaction: ModalSubmitInteraction): Prom
     } else {
       unicodeEmoji = iconRaw;
     }
+  }
+
+  if (isEdit) {
+    const res = await client.shop.editCustomRole({
+      guild: interaction.guild,
+      userId: interaction.user.id,
+      name,
+      primaryColor,
+      ...(secondaryColor ? { secondaryColor } : {}),
+      clearGradient: secondaryColor === null,
+      ...(iconBuffer ? { iconBuffer } : {}),
+      ...(unicodeEmoji ? { unicodeEmoji } : {}),
+      clearIcon,
+    });
+
+    if (!res.ok) {
+      await interaction.editReply(
+        v2Payload(
+          buildInfoCard({
+            title: '❌ Düzenlenemedi',
+            description: res.message,
+            color: UI_COLORS.rose,
+          }),
+        ),
+      );
+      return true;
+    }
+
+    const lines = [
+      `👑 <@&${res.roleId}> rolün başarıyla güncellendi!`,
+      `> 🎨 **Renk:** \`${primaryColor}\`${secondaryColor ? ` → \`${secondaryColor}\` *(Gradyan)*` : ' *(Düz Renk)*'}`,
+    ];
+    if (res.warnings.length > 0) {
+      lines.push('', ...res.warnings.map((w) => `> ⚠️ ${w}`));
+    }
+
+    await interaction.editReply(
+      v2Payload(
+        buildInfoCard({
+          title: '✅ Kişisel Özel Rol Güncellendi',
+          description: lines.join('\n'),
+          color: UI_COLORS.emerald,
+        }),
+      ),
+    );
+    return true;
   }
 
   const res = await client.shop.createOrExtendCustomRole({

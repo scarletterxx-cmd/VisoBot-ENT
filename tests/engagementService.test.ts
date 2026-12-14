@@ -204,6 +204,13 @@ describe('EngagementService', () => {
     const pointsTop = await service.getLeaderboard(GUILD_ID, 'visopuan');
     expect(pointsTop[0]?.userId).toBe('u1');
     expect(pointsTop[0]?.visoPoints).toBe(6);
+
+    const u2PointsRank = await service.getLeaderboardRank(GUILD_ID, 'u2', 'visopuan');
+    expect(u2PointsRank?.rank).toBe(2);
+    expect(u2PointsRank?.entry.visoPoints).toBe(5);
+
+    const unknownRank = await service.getLeaderboardRank(GUILD_ID, 'u-ghost', 'rep');
+    expect(unknownRank).toBeNull();
   });
 
   it('saves, updates, and resets custom rep card message and image fields', async () => {

@@ -392,4 +392,17 @@ export class EngagementService {
   ): Promise<LeaderboardEntry[]> {
     return this.repo.getLeaderboard(guildId, category, limit);
   }
+
+  async getLeaderboardRank(
+    guildId: string,
+    userId: string,
+    category: LeaderboardCategory,
+  ): Promise<{ rank: number; entry: LeaderboardEntry } | null> {
+    const entries = await this.repo.getLeaderboard(guildId, category, 500);
+    const index = entries.findIndex((entry) => entry.userId === userId);
+    if (index === -1) return null;
+    const entry = entries[index];
+    if (!entry) return null;
+    return { rank: index + 1, entry };
+  }
 }

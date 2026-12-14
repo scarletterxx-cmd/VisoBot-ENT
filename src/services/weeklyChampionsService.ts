@@ -146,6 +146,25 @@ export class WeeklyChampionsService {
     };
   }
 
+  async getUserWeeklyStats(
+    guildId: string,
+    userId: string,
+    weekKey = this.getCurrentWeekKey(),
+  ): Promise<WeeklyUserStats> {
+    const existing = await this.repo.getWeeklyUserStats(guildId, weekKey, userId);
+    if (existing) return existing;
+    return {
+      guildId,
+      weekKey,
+      userId,
+      messages: 0,
+      voiceMinutes: 0,
+      repCount: 0,
+      eventWins: 0,
+      updatedAt: 0,
+    };
+  }
+
   async publishSummary(
     client: Client,
     guildId: string,

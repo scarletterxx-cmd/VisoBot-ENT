@@ -53,9 +53,8 @@ export const magazaAyarCommand: SlashCommand = {
         .addStringOption((opt) =>
           opt
             .setName('ürün_anahtarı')
-            .setDescription(
-              'Ürün anahtarı (örn. role_visored_star, perm_attach_files, color_altin_sari)',
-            )
+            .setDescription('Güncellenecek ürünü seç (yazmaya başlayınca otomatik tamamlanır)')
+            .setAutocomplete(true)
             .setRequired(true),
         )
         .addIntegerOption((opt) =>
@@ -120,6 +119,40 @@ export const magazaAyarCommand: SlashCommand = {
         ),
     ),
   cooldown: 3,
+  async autocomplete(interaction) {
+    if (!interaction.guildId) {
+      await interaction.respond([]);
+      return;
+    }
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== 'ürün_anahtarı') {
+      await interaction.respond([]);
+      return;
+    }
+    const client = interaction.client as VisoClient;
+    const query = focused.value.trim().toLocaleLowerCase('tr-TR');
+    const items = await client.shop.getItems(interaction.guildId, { includeDisabled: true });
+
+    const matches = items
+      .filter((item) => {
+        if (!query) return true;
+        return (
+          item.itemKey.toLocaleLowerCase('tr-TR').includes(query) ||
+          item.name.toLocaleLowerCase('tr-TR').includes(query)
+        );
+      })
+      .slice(0, 25)
+      .map((item) => {
+        const status = item.enabled ? '' : ' [Kapalı]';
+        const label = `${item.emoji} ${item.name} — ${item.price} VP (${item.itemKey})${status}`;
+        return {
+          name: label.slice(0, 100),
+          value: item.itemKey,
+        };
+      });
+
+    await interaction.respond(matches);
+  },
   async execute(interaction) {
     if (!interaction.inGuild() || !interaction.guildId) {
       const card = buildInfoCard({

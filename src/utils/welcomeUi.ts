@@ -186,6 +186,16 @@ export function buildWelcomeConfigCard(settings: GuildSettings): ContainerBuilde
           .setLabel(settings.boostEnabled ? 'Boost Ödülü: Açık' : 'Boost Ödülü: Kapalı')
           .setEmoji('🚀')
           .setStyle(settings.boostEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('hosgeldinayar:test_welcome')
+          .setLabel('Hoş Geldin Önizle')
+          .setEmoji('🧪')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId('hosgeldinayar:test_boost')
+          .setLabel('Boost Önizle')
+          .setEmoji('🧪')
+          .setStyle(ButtonStyle.Primary),
       ),
     )
     .addTextDisplayComponents(

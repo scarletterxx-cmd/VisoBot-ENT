@@ -196,6 +196,17 @@ export function buildShopCard(params: {
       .setStyle(activeTab === 'inventory' ? ButtonStyle.Primary : ButtonStyle.Secondary),
   ];
 
+  const hasCustomRole = activePurchases.some((p) => p.itemKey === 'custom_personal_role');
+  if (hasCustomRole) {
+    navButtons.push(
+      new ButtonBuilder()
+        .setCustomId('ozelrol:status')
+        .setLabel('Özel Rolüm')
+        .setEmoji('👑')
+        .setStyle(ButtonStyle.Success),
+    );
+  }
+
   if (activeColor) {
     navButtons.push(
       new ButtonBuilder()
@@ -367,6 +378,11 @@ export function buildPublicShopShowcaseCard(
           .setEmoji('🎒')
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
+          .setCustomId('ozelrol:status')
+          .setLabel('Özel Rolüm')
+          .setEmoji('👑')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
           .setCustomId('magaza-pub:remove_color')
           .setLabel('Rengimi Çıkar')
           .setEmoji('🧹')
@@ -380,4 +396,85 @@ export function buildPublicShopShowcaseCard(
     );
 
   return container;
+}
+
+export function buildCustomRoleStatusCard(params: {
+  roleId: string;
+  primaryHex: string;
+  secondaryHex?: string | null;
+  iconLabel: string;
+  expiresAt: number | null;
+  extendPrice?: number | null;
+}): ContainerBuilder {
+  const secondaryText = params.secondaryHex ? ` → \`${params.secondaryHex}\` *(Gradyan)*` : '';
+  const expiry =
+    params.expiresAt === null
+      ? '`Kalıcı`'
+      : `<t:${Math.floor(params.expiresAt / 1000)}:R> (<t:${Math.floor(params.expiresAt / 1000)}:f>)`;
+  const extendLabel =
+    params.extendPrice !== undefined && params.extendPrice !== null
+      ? `Süreyi Uzat (${params.extendPrice} VP)`
+      : 'Süreyi Uzat';
+
+  const buttons = [
+    new ButtonBuilder()
+      .setCustomId('ozelrol:edit_modal')
+      .setLabel('Düzenle (Ücretsiz)')
+      .setEmoji('✏️')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('magaza-pub:buy:custom_personal_role')
+      .setLabel(extendLabel)
+      .setEmoji('⏳')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('ozelrol:delete_ask')
+      .setLabel('Rolü Sil')
+      .setEmoji('🗑️')
+      .setStyle(ButtonStyle.Danger),
+  ];
+
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.purple)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('## 👑 Kişisel Özel Rol Durumun'))
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          `> 🏷️ **Rol:** <@&${params.roleId}>`,
+          `> 🎨 **Renk:** \`${params.primaryHex}\`${secondaryText}`,
+          `> 🖼️ **İkon:** ${params.iconLabel}`,
+          `> ⏳ **Bitiş:** ${expiry}`,
+        ].join('\n'),
+      ),
+    )
+    .addSeparatorComponents(sep(false))
+    .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons))
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Dosya yükleyerek ikon eklemek için `/özel-rol düzenle` komutunu kullanabilirsin.',
+      ),
+    );
+}
+
+export function buildCustomRoleDeleteConfirmCard(roleId: string): ContainerBuilder {
+  return new ContainerBuilder()
+    .setAccentColor(UI_COLORS.rose)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        [
+          '### 🗑️ Kişisel Özel Rolünü Silmek İstediğine Emin misin?',
+          `<@&${roleId}> rolü sunucudan kalıcı olarak silinecek ve kalan süre iade edilmeyecektir.`,
+        ].join('\n'),
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('ozelrol:delete_confirm')
+          .setLabel('Evet, Rolümü Kalıcı Sil')
+          .setEmoji('🗑️')
+          .setStyle(ButtonStyle.Danger),
+      ),
+    );
 }

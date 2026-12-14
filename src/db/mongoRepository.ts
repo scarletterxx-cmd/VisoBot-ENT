@@ -883,6 +883,28 @@ export class MongoRepository implements BotRepository {
     }));
   }
 
+  async getWeeklyUserStats(
+    guildId: string,
+    weekKey: string,
+    userId: string,
+  ): Promise<WeeklyUserStats | null> {
+    const doc = await this.weeklyStats.findOne(
+      { guildId, weekKey, userId },
+      { projection: { _id: 0 } },
+    );
+    if (!doc) return null;
+    return {
+      guildId: doc.guildId,
+      weekKey: doc.weekKey,
+      userId: doc.userId,
+      messages: doc.messages ?? 0,
+      voiceMinutes: doc.voiceMinutes ?? 0,
+      repCount: doc.repCount ?? 0,
+      eventWins: doc.eventWins ?? 0,
+      updatedAt: doc.updatedAt ?? 0,
+    };
+  }
+
   async getGazetteConfig(guildId: string): Promise<GazetteConfig | null> {
     const doc = await this.gazetteConfigs.findOne({ guildId }, { projection: { _id: 0 } });
     return doc ?? null;

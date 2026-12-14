@@ -1,9 +1,11 @@
 import {
   ActionRowBuilder,
+  ChannelType,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
+  type Guild,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
   type UserSelectMenuInteraction,
@@ -24,11 +26,13 @@ import {
   buildRoomBanPickerCard,
   buildRoomControlPanel,
   buildRoomDeleteConfirmCard,
+  buildRoomExtendCard,
   buildRoomModeratorPickerCard,
   buildRoomShopCard,
   buildRoomUserSelectCard,
 } from '../utils/roomUi.js';
 import { buildInfoCard, buildProfileCard, UI_COLORS, v2Payload } from '../utils/ui.js';
+import { resolveDisplayNames } from '../utils/userNames.js';
 
 async function replyRoomError(
   interaction:
@@ -51,8 +55,24 @@ async function replyRoomError(
   }
 }
 
-const OWNER_ONLY_BUTTON_ACTIONS = new Set(['modmenu', 'transfer', 'delete_ask', 'delete_confirm']);
+const OWNER_ONLY_BUTTON_ACTIONS = new Set([
+  'modmenu',
+  'transfer',
+  'delete_ask',
+  'delete_confirm',
+  'extend_menu',
+  'extend_buy',
+]);
 const OWNER_ONLY_SELECT_ACTIONS = new Set(['mod_add', 'mod_remove', 'transfer']);
+
+async function fetchRoomMemberCount(
+  guild: Guild | null,
+  channelId: string,
+): Promise<number | undefined> {
+  if (!guild) return undefined;
+  const ch = await guild.channels.fetch(channelId).catch(() => null);
+  return ch && ch.type === ChannelType.GuildVoice ? ch.members.size : undefined;
+}
 
 async function ensureRoomAccessForInteraction(
   interaction: ButtonInteraction | UserSelectMenuInteraction | StringSelectMenuInteraction,
@@ -103,12 +123,21 @@ async function syncPanelsAfterMutation(
   }
 
   const client = interaction.client as VisoClient;
-  const owner = await client.users.fetch(result.room.ownerId).catch(() => null);
+  const [owner, memberCount] = await Promise.all([
+    client.users.fetch(result.room.ownerId).catch(() => null),
+    fetchRoomMemberCount(interaction.guild, result.room.channelId),
+  ]);
   const avatarUrl = owner?.displayAvatarURL();
 
   if (options?.updateMessageInPlace && !interaction.isModalSubmit() && interaction.message) {
     await interaction.update({
-      components: [buildRoomControlPanel(result.room, avatarUrl)],
+      components: [
+        buildRoomControlPanel(
+          result.room,
+          avatarUrl,
+          memberCount !== undefined ? { memberCount } : undefined,
+        ),
+      ],
     });
     if (result.room.controlMessageId && result.room.controlMessageId !== interaction.message.id) {
       await refreshControlPanelMessage(client, result.room, avatarUrl);
@@ -132,7 +161,10 @@ async function syncPanelsAfterMutation(
 }
 
 export async function handleRoomButton(interaction: ButtonInteraction): Promise<boolean> {
-  const [namespace, action, channelId] = interaction.customId.split(':');
+  const parts = interaction.customId.split(':');
+  const namespace = parts[0];
+  const action = parts[1];
+  const channelId = action === 'extend_buy' ? parts[3] : parts[2];
   if (namespace !== 'oda' && namespace !== 'oda-buy' && namespace !== 'oda-info') return false;
 
   if (!interaction.inGuild() || !interaction.guild || !interaction.guildId) return true;
@@ -183,27 +215,52 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
       }
 
       const owner = await client.users.fetch(room.ownerId).catch(() => null);
+      const memberCount = exists.type === ChannelType.GuildVoice ? exists.members.size : undefined;
       await interaction.reply(
-        v2Payload(buildRoomControlPanel(room, owner?.displayAvatarURL()), true),
+        v2Payload(
+          buildRoomControlPanel(
+            room,
+            owner?.displayAvatarURL(),
+            memberCount !== undefined ? { memberCount } : undefined,
+          ),
+          true,
+        ),
       );
       return true;
     }
 
     if (action === 'profile') {
-      const [profile, recentReps, recentTransactions, tagCounts] = await Promise.all([
+      const [profile, recentReps, recentTransactions, tagCounts, settings] = await Promise.all([
         client.engagement.getProfile(interaction.guildId, interaction.user.id),
         client.engagement.getRecentRepLogs(interaction.guildId, interaction.user.id, 5),
         client.engagement.getRecentPointTransactions(interaction.guildId, interaction.user.id, 6),
         client.engagement.getRepTagCounts(interaction.guildId, interaction.user.id),
+        client.engagement.getGuildSettings(interaction.guildId),
       ]);
+      const txGiverIds = recentTransactions
+        .filter((tx) => tx.reason.startsWith('rep_received:'))
+        .map((tx) => tx.reason.slice('rep_received:'.length));
+      const displayNames = await resolveDisplayNames(client, interaction.guild, [
+        ...recentReps.map((r) => r.fromUserId),
+        ...txGiverIds,
+      ]);
+      const readyAt = profile.lastRepGivenAt
+        ? profile.lastRepGivenAt + settings.repGiverCooldownMs
+        : 0;
+      const repCooldownInfo =
+        readyAt <= Date.now()
+          ? '✅ Hazır! (`/rep` veya `+1`)'
+          : `⏳ <t:${Math.floor(readyAt / 1000)}:R>`;
       const card = buildProfileCard({
-        username: interaction.user.username,
+        username: interaction.user.displayName,
         avatarUrl: interaction.user.displayAvatarURL(),
         profile,
         recentReps,
         recentTransactions,
         tagCounts,
         activeTab: 'reps',
+        displayNames,
+        repCooldownInfo,
       });
       await interaction.reply(v2Payload(card, true));
       return true;
@@ -374,6 +431,70 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
       color: UI_COLORS.gold,
     });
     await interaction.reply(v2Payload(card, true));
+    return true;
+  }
+
+  if (action === 'refresh') {
+    const [owner, memberCount] = await Promise.all([
+      client.users.fetch(room.ownerId).catch(() => null),
+      fetchRoomMemberCount(interaction.guild, room.channelId),
+    ]);
+    const avatarUrl = owner?.displayAvatarURL();
+    await interaction.update({
+      components: [
+        buildRoomControlPanel(
+          room,
+          avatarUrl,
+          memberCount !== undefined ? { memberCount } : undefined,
+        ),
+      ],
+    });
+    if (room.controlMessageId && room.controlMessageId !== interaction.message.id) {
+      await refreshControlPanelMessage(client, room, avatarUrl);
+    }
+    return true;
+  }
+
+  if (action === 'extend_menu') {
+    const [profile, settings] = await Promise.all([
+      client.engagement.getProfile(interaction.guildId, interaction.user.id),
+      client.engagement.getGuildSettings(interaction.guildId),
+    ]);
+    await interaction.reply(
+      v2Payload(buildRoomExtendCard({ room, visoPoints: profile.visoPoints, settings }), true),
+    );
+    return true;
+  }
+
+  if (action === 'extend_buy') {
+    const days = Number(parts[2]) as RoomDurationDays;
+    if (days !== 1 && days !== 7 && days !== 30) return true;
+
+    const res = await client.rooms.extendRoom(interaction.guildId, interaction.user.id, days);
+    if (!res.ok) {
+      await replyRoomError(interaction, res.message);
+      return true;
+    }
+
+    const [profile, owner] = await Promise.all([
+      client.engagement.getProfile(interaction.guildId, interaction.user.id),
+      client.users.fetch(res.room.ownerId).catch(() => null),
+    ]);
+    await refreshControlPanelMessage(client, res.room, owner?.displayAvatarURL());
+    const expiresUnix = Math.floor(res.room.expiresAt / 1000);
+    await interaction.update({
+      components: [
+        buildInfoCard({
+          title: '⏳ Oda Süresi Uzatıldı!',
+          description: [
+            `<#${res.room.channelId}> odasına **+${days} gün** eklendi!`,
+            `> ⏳ **Yeni Bitiş:** <t:${expiresUnix}:R> (<t:${expiresUnix}:f>)`,
+            `> 💎 **Kalan Bakiye:** \`${profile.visoPoints} ${ECONOMY_CONFIG.currencyName}\``,
+          ].join('\n'),
+          color: UI_COLORS.emerald,
+        }),
+      ],
+    });
     return true;
   }
 

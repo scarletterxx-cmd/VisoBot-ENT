@@ -92,6 +92,7 @@ export function buildVoiceHappyHourEndCard(params: {
 
 export function buildVoiceStatusCard(params: {
   userId: string;
+  displayName?: string;
   profile: UserProfile;
   settings: GuildSettings;
   userStatusText: string;
@@ -100,6 +101,7 @@ export function buildVoiceStatusCard(params: {
   const interval = Math.max(1, params.settings.voiceIntervalMinutes);
   const progress = Math.min(interval, params.profile.voiceProgressMinutes % interval);
   const remaining = interval - progress;
+  const ownerLabel = params.displayName ? `**${params.displayName}**` : `<@${params.userId}>`;
 
   const lines = [
     `> ⏱️ **Toplam Aktif Ses Süren:** \`${formatMinutesTr(params.profile.voiceMinutes)}\``,
@@ -124,7 +126,7 @@ export function buildVoiceStatusCard(params: {
       new TextDisplayBuilder().setContent(
         [
           `## 🎙️ Ses Kanalı Aktiviteleri`,
-          `<@${params.userId}> için ses aktifliği ve canlı kanal özeti:`,
+          `${ownerLabel} için ses aktifliği ve canlı kanal özeti:`,
         ].join('\n'),
       ),
     )
@@ -135,6 +137,15 @@ export function buildVoiceStatusCard(params: {
       new TextDisplayBuilder().setContent(`**🔊 Canlı Ses Kanalları**\n${liveLines.join('\n')}`),
     )
     .addSeparatorComponents(separator(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('ses:refresh')
+          .setLabel('Durumu Yenile')
+          .setEmoji('🔄')
+          .setStyle(ButtonStyle.Secondary),
+      ),
+    )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `-# Kural: AFK kanalı dışında, kulaklığı açık en az ${params.settings.voiceMinMembers} kişiyle aynı seste olunca süre ve puan işler.`,

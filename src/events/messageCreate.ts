@@ -1,4 +1,4 @@
-import { Events, type Message } from 'discord.js';
+import { escapeMarkdown, Events, type Message } from 'discord.js';
 import type { VisoClient } from '../client/VisoClient.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { BotEvent } from '../types/command.js';
@@ -72,16 +72,14 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       await message.react('🎉').catch(() => {});
       const winCard = buildNumberGuessWinCard({
         winnerId: message.author.id,
+        winnerName: escapeMarkdown(message.author.displayName),
         secret: guessOutcome.secret,
         attempts: guessOutcome.attempts,
         elapsedMs: guessOutcome.elapsedMs,
         rewardPoints: guessOutcome.rewardPoints,
         totalVisoPoints: guessOutcome.totalVisoPoints,
       });
-      await message.reply({
-        ...v2Payload(winCard),
-        allowedMentions: { users: [message.author.id] },
-      });
+      await message.reply(v2Payload(winCard));
     } else if (guessOutcome.type === 'higher') {
       await message.react('⬆️').catch(() => {});
     } else if (guessOutcome.type === 'lower') {
@@ -103,16 +101,14 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
       const winCard = buildQuickEventWinCard({
         eventType: quickOutcome.eventType,
         winnerId: message.author.id,
+        winnerName: escapeMarkdown(message.author.displayName),
         answerDisplay: quickOutcome.answerDisplay,
         attempts: quickOutcome.attempts,
         elapsedMs: quickOutcome.elapsedMs,
         rewardPoints: quickOutcome.rewardPoints,
         totalVisoPoints: quickOutcome.totalVisoPoints,
       });
-      await message.reply({
-        ...v2Payload(winCard),
-        allowedMentions: { users: [message.author.id] },
-      });
+      await message.reply(v2Payload(winCard));
     }
 
     // 2. Happy Hour tracking & rewards
