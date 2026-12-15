@@ -46,3 +46,28 @@ export async function resolveDisplayNames(
 
   return result;
 }
+
+/**
+ * Resolves a guild member's or user's avatar URL safely (returns null if unavailable).
+ */
+export async function resolveUserAvatarUrl(
+  client: Client,
+  guild: Guild | null | undefined,
+  userId: string,
+): Promise<string | null> {
+  const cachedMember = guild?.members.cache.get(userId);
+  if (cachedMember) return cachedMember.displayAvatarURL({ size: 256 });
+
+  const cachedUser = client.users?.cache?.get(userId);
+  if (cachedUser) return cachedUser.displayAvatarURL({ size: 256 });
+
+  const fetchedMember = guild ? await guild.members.fetch(userId).catch(() => null) : null;
+  if (fetchedMember) return fetchedMember.displayAvatarURL({ size: 256 });
+
+  const fetchedUser = client.users?.fetch
+    ? await client.users.fetch(userId).catch(() => null)
+    : null;
+  if (fetchedUser) return fetchedUser.displayAvatarURL({ size: 256 });
+
+  return null;
+}

@@ -117,3 +117,90 @@ export function getZonedWeekContext(
     minute,
   };
 }
+
+const TR_MONTHS = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+] as const;
+
+/**
+ * Returns the UTC Date representing Monday 00:00:00 of an ISO-8601 week key (`YYYY-Www`).
+ */
+export function getIsoWeekMondayUtc(weekKey: string): Date | null {
+  const match = /^(\d{4})-W(\d{2})$/.exec(weekKey.trim());
+  if (!match) return null;
+  const isoYear = Number(match[1]);
+  const weekNo = Number(match[2]);
+  if (!Number.isFinite(isoYear) || !Number.isFinite(weekNo) || weekNo < 1 || weekNo > 53) {
+    return null;
+  }
+
+  // Jan 4 is always in ISO week 1
+  const jan4 = new Date(Date.UTC(isoYear, 0, 4));
+  const jan4IsoDay = jan4.getUTCDay() === 0 ? 7 : jan4.getUTCDay();
+  const week1Monday = Date.UTC(isoYear, 0, 4 - (jan4IsoDay - 1));
+  return new Date(week1Monday + (weekNo - 1) * 7 * 86_400_000);
+}
+
+/**
+ * Returns the 7 calendar day keys (`YYYY-MM-DD`, Monday..Sunday) for an ISO week key (`YYYY-Www`).
+ */
+export function getWeekCalendarDays(weekKey: string): string[] {
+  const monday = getIsoWeekMondayUtc(weekKey);
+  if (!monday) return [];
+  const days: string[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    const d = new Date(monday.getTime() + i * 86_400_000);
+    days.push(d.toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+/**
+ * Returns the previous ISO week key (`YYYY-Www`) before the given weekKey.
+ */
+export function getPreviousWeekKey(weekKey: string): string | null {
+  const monday = getIsoWeekMondayUtc(weekKey);
+  if (!monday) return null;
+  const prevThursday = new Date(monday.getTime() - 4 * 86_400_000);
+  const isoYear = prevThursday.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((prevThursday.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${isoYear}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+/**
+ * Formats an ISO week key (`2026-W51`) into a human-friendly Turkish date range
+ * such as `14–20 Aralık 2026` or `28 Aralık 2026 – 3 Ocak 2027`.
+ */
+export function formatWeekRangeTr(weekKey: string): string {
+  const monday = getIsoWeekMondayUtc(weekKey);
+  if (!monday) return weekKey;
+  const sunday = new Date(monday.getTime() + 6 * 86_400_000);
+
+  const mDay = monday.getUTCDate();
+  const mMonth = TR_MONTHS[monday.getUTCMonth()] ?? '';
+  const mYear = monday.getUTCFullYear();
+
+  const sDay = sunday.getUTCDate();
+  const sMonth = TR_MONTHS[sunday.getUTCMonth()] ?? '';
+  const sYear = sunday.getUTCFullYear();
+
+  if (mYear === sYear && mMonth === sMonth) {
+    return `${mDay}–${sDay} ${mMonth} ${mYear}`;
+  }
+  if (mYear === sYear) {
+    return `${mDay} ${mMonth} – ${sDay} ${sMonth} ${mYear}`;
+  }
+  return `${mDay} ${mMonth} ${mYear} – ${sDay} ${sMonth} ${sYear}`;
+}

@@ -262,7 +262,9 @@ export type GazetteCategoryKey =
   | 'silent_killer'
   | 'chatterbox'
   | 'star_magnet'
-  | 'emoji_king';
+  | 'emoji_king'
+  | 'wordle_master'
+  | 'event_hunter';
 
 export type GazetteTone = 'magazin' | 'resmi' | 'kaos';
 
@@ -287,6 +289,7 @@ export interface GazetteArchivedAward {
   headline: string;
   primaryUserId: string;
   secondaryUserId?: string;
+  runnerUpText?: string;
 }
 
 export interface GazetteArchivedSummary {
@@ -296,6 +299,9 @@ export interface GazetteArchivedSummary {
   totalStarboards: number;
   activeMembers: number;
   longestSessionMinutes: number;
+  prevTotalMessages?: number;
+  messagesDeltaPct?: number | null;
+  dominantVibeText?: string | null;
 }
 
 export interface GazetteArchivedEdition {

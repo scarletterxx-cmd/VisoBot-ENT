@@ -1,9 +1,10 @@
 import { SlashCommandBuilder } from 'discord.js';
 import type { VisoClient } from '../../client/VisoClient.js';
+import { collectGazetteUserIds } from '../../services/gazetteService.js';
 import type { SlashCommand } from '../../types/command.js';
 import { buildGazetteEditionCard } from '../../utils/gazetteUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../../utils/ui.js';
-import { resolveDisplayNames } from '../../utils/userNames.js';
+import { resolveDisplayNames, resolveUserAvatarUrl } from '../../utils/userNames.js';
 
 export const gazeteCommand: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -23,11 +24,22 @@ export const gazeteCommand: SlashCommand = {
 
     const client = interaction.client as VisoClient;
     const edition = await client.gazette.buildEdition(interaction.guildId);
-    const userIds = edition.awards.flatMap((a) =>
-      a.secondaryUserId ? [a.primaryUserId, a.secondaryUserId] : [a.primaryUserId],
-    );
-    const displayNames = await resolveDisplayNames(client, interaction.guild, userIds);
-    const card = buildGazetteEditionCard({ edition, isPreview: true, displayNames });
+    const userIds = collectGazetteUserIds(edition);
+    const [displayNames, mvpAvatarUrl] = await Promise.all([
+      resolveDisplayNames(client, interaction.guild, userIds),
+      edition.mvp
+        ? resolveUserAvatarUrl(client, interaction.guild, edition.mvp.userId)
+        : Promise.resolve(null),
+    ]);
+    const card = buildGazetteEditionCard({
+      edition,
+      isPreview: true,
+      displayNames,
+      ...(mvpAvatarUrl ? { mvpAvatarUrl } : {}),
+      ...(interaction.guild?.iconURL({ size: 256 })
+        ? { guildIconUrl: interaction.guild.iconURL({ size: 256 })! }
+        : {}),
+    });
 
     await interaction.reply(v2Payload(card));
   },

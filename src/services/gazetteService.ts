@@ -11,14 +11,23 @@ import type {
   GazettePairMetrics,
   GazetteTone,
   GazetteUserMetrics,
+  VibeMoodKey,
+  WeeklyUserStats,
+  WordlePlay,
 } from '../db/types.js';
 import { dispatchAuditLog } from '../utils/auditLog.js';
 import { buildGazetteEditionCard } from '../utils/gazetteUi.js';
 import { logger } from '../utils/logger.js';
-import { formatMinutesTr, getZonedWeekContext } from '../utils/time.js';
+import {
+  formatMinutesTr,
+  getPreviousWeekKey,
+  getWeekCalendarDays,
+  getZonedWeekContext,
+} from '../utils/time.js';
 import { UI_COLORS, v2Payload } from '../utils/ui.js';
-import { resolveDisplayNames } from '../utils/userNames.js';
+import { resolveDisplayNames, resolveUserAvatarUrl } from '../utils/userNames.js';
 import type { EngagementService } from './engagementService.js';
+import { VIBE_MOODS } from './vibeCheckService.js';
 import { isEligibleVoiceState } from './voiceActivityService.js';
 
 export const ALL_GAZETTE_CATEGORIES: readonly GazetteCategoryKey[] = [
@@ -29,7 +38,33 @@ export const ALL_GAZETTE_CATEGORIES: readonly GazetteCategoryKey[] = [
   'chatterbox',
   'star_magnet',
   'emoji_king',
+  'wordle_master',
+  'event_hunter',
 ];
+
+const LEGACY_GAZETTE_CATEGORIES: readonly GazetteCategoryKey[] = [
+  'night_owl',
+  'voice_marathon',
+  'best_duo',
+  'silent_killer',
+  'chatterbox',
+  'star_magnet',
+  'emoji_king',
+];
+
+export type GazetteSectionKey = 'voice_night' | 'social' | 'games';
+
+export const GAZETTE_SECTION_ORDER: readonly GazetteSectionKey[] = [
+  'voice_night',
+  'social',
+  'games',
+];
+
+export const GAZETTE_SECTION_META: Record<GazetteSectionKey, { emoji: string; title: string }> = {
+  voice_night: { emoji: '🎙️', title: 'Gece & Ses Masası' },
+  social: { emoji: '💬', title: 'Sohbet & Magazin Masası' },
+  games: { emoji: '🎮', title: 'Oyun & Kültür Masası' },
+};
 
 export const GAZETTE_WEEKDAY_LABELS: readonly string[] = [
   'Pazar',
@@ -49,107 +84,282 @@ export const GAZETTE_TONE_LABELS: Record<GazetteTone, { emoji: string; label: st
 
 export interface GazetteCategoryMeta {
   key: GazetteCategoryKey;
+  section: GazetteSectionKey;
   defaultEmoji: string;
   defaultTitle: string;
   description: string;
-  templates: Record<GazetteTone, string>;
+  templates: Record<GazetteTone, readonly string[]>;
 }
 
 export const GAZETTE_CATEGORY_META: Record<GazetteCategoryKey, GazetteCategoryMeta> = {
   night_owl: {
     key: 'night_owl',
+    section: 'voice_night',
     defaultEmoji: '🌙',
     defaultTitle: 'Gece Kuşu',
     description: '02:00–06:00 saatleri arasında en aktif olan üye',
     templates: {
-      magazin:
+      magazin: [
         'Gece 02:00–06:00 arası uyku nedir bilmeyen {user} objektiflere yakalandı! ({value})',
-      resmi: '02:00–06:00 gece diliminde en yüksek aktiviteyi {user} kaydetti. ({value})',
-      kaos: 'Yatakla arası bozuk olan {user}, sabaha karşı sunucunun nöbetini tek başına tuttu! ({value})',
+        'Herkes rüyadayken sunucunun ışığını açık tutan {user} gecelerin yıldızı oldu! ({value})',
+        'Gece vardiyasında başrolü kapan {user}, sabah ezanına kadar sohbeti sırtladı! ({value})',
+        'Paparazziler sabaha karşı yine {user} peşindeydi — uyku takvimi tamamen iptal! ({value})',
+      ],
+      resmi: [
+        '02:00–06:00 gece diliminde en yüksek aktiviteyi {user} kaydetti. ({value})',
+        'Gece saatlerindeki toplam etkileşim liderliği {user} adına tescillendi. ({value})',
+        'Haftanın gece nöbeti raporunda zirvede {user} yer aldı. ({value})',
+        '02:00–06:00 aralığında kesintisiz aktiflik rekoru {user} tarafından kırıldı. ({value})',
+      ],
+      kaos: [
+        'Yatakla arası bozuk olan {user}, sabaha karşı sunucunun nöbetini tek başına tuttu! ({value})',
+        'Biyolojik saati tamamen çöken {user} gece 4’te bile buradaydı! ({value})',
+        'Uyku lobisine tek başına direnen {user}, haftanın resmi vampiri seçildi! ({value})',
+        'Güneş doğarken hâlâ online olan {user} için acil kahve takviyesi talep edildi! ({value})',
+      ],
     },
   },
   voice_marathon: {
     key: 'voice_marathon',
+    section: 'voice_night',
     defaultEmoji: '🎙️',
     defaultTitle: 'Loca Müdavimi',
     description: 'Tek seferde kesintisiz en uzun süre seste kalan üye',
     templates: {
-      magazin: '{user} ses kanalına bir girdi, çıkışı unuttu — tam **{value}** kesintisiz yayın!',
-      resmi:
+      magazin: [
+        '{user} ses kanalına bir girdi, çıkışı unuttu — tam **{value}** kesintisiz yayın!',
+        'Ses odalarının demirbaşı {user}, tek oturumda **{value}** kalarak haftaya damga vurdu!',
+        'Kulaklığını hiç çıkarmayan {user}, **{value}** süren maratonla manşetlerde!',
+        'Sunucunun en sadık ses müdavimi {user}: tek nefeste **{value}**!',
+      ],
+      resmi: [
         'Haftanın tek oturumdaki en uzun ses katılımı **{value}** ile {user} adına kaydedildi.',
-      kaos: 'Mikrofonu eriten {user} sesten çıkmayı reddederek **{value}** rekor kırdı!',
+        'Kesintisiz ses kanalı süresi sıralamasında {user} **{value}** ile birinci oldu.',
+        'Ses aktivitesi verilerine göre en uzun tekil oturumu **{value}** ile {user} gerçekleştirdi.',
+        'Bu haftanın ses maratonu unvanı **{value}** performansıyla {user} üyesine verildi.',
+      ],
+      kaos: [
+        'Mikrofonu eriten {user} sesten çıkmayı reddederek **{value}** rekor kırdı!',
+        'Ses odasına kira ödeyen {user}, **{value}** boyunca tek bir mola bile vermedi!',
+        'Kulaklık kulağına kaynayan {user} tek seferde **{value}** ile efsane oldu!',
+        'Discord’un "hâlâ orada mısın?" testinden **{value}** ile geçen {user} alkış topladı!',
+      ],
     },
   },
   best_duo: {
     key: 'best_duo',
+    section: 'social',
     defaultEmoji: '🤝',
     defaultTitle: 'Haftanın Kankaları',
     description: 'Birbirine en çok yanıt ve Rep atan ikili',
     templates: {
-      magazin:
+      magazin: [
         'Bu hafta birbirinden ayrılmayan {user} & {user2} ikilisi magazin gündeminde! ({value})',
-      resmi:
+        'Kırmızı halıda el ele: {user} & {user2} bu haftanın en uyumlu ikilisi seçildi! ({value})',
+        'Sohbette nereye baksak {user} & {user2} yan yana — aralarından su sızmıyor! ({value})',
+        'Haftanın rüya takımı {user} & {user2}, karşılıklı destekle zirveye oturdu! ({value})',
+      ],
+      resmi: [
         'Haftanın en yüksek karşılıklı etkileşim skoru {user} ve {user2} arasında ölçüldü. ({value})',
-      kaos: 'Özelden konuşmayı unutup sohbeti ele geçiren {user} & {user2} haftanın kankaları seçildi! ({value})',
+        'Yanıt ve Rep alışverişi verilerinde {user} & {user2} haftanın ikilisi oldu. ({value})',
+        'Topluluk içi ikili etkileşim liderliğini {user} ile {user2} paylaştı. ({value})',
+        'Karşılıklı iletişim endeksinde bu hafta {user} ve {user2} birinci sırada yer aldı. ({value})',
+      ],
+      kaos: [
+        'Özelden konuşmayı unutup sohbeti ele geçiren {user} & {user2} haftanın kankaları seçildi! ({value})',
+        'DM’nin varlığından habersiz {user} & {user2} tüm muhabbeti genel sohbette çevirdi! ({value})',
+        'Biri yazmadan diğeri yanıtlayan {user} & {user2} arasında telepati tespit edildi! ({value})',
+        'Sunucunun resmi ayrılamaz paketi: {user} & {user2} ({value})',
+      ],
     },
   },
   silent_killer: {
     key: 'silent_killer',
+    section: 'social',
     defaultEmoji: '👻',
     defaultTitle: 'Sessiz Katil',
     description: 'Az mesajla en yüksek Starboard/Rep verimini toplayan üye',
     templates: {
-      magazin:
+      magazin: [
         'Az konuştu ama her sözü olay oldu! {user} nokta atışlarıyla dikkat çekti. ({value})',
-      resmi: 'Mesaj başına en yüksek Starboard ve Rep oranına {user} ulaştı. ({value})',
-      kaos: 'Sohbete girip tek cümleyle ortalığı karıştıran {user} sessizce şovu kapattı! ({value})',
+        'Sohbette nadiren görünüp bütün alkışları toplayan {user}, haftanın gizemli yıldızı! ({value})',
+        'Kalite > miktar diyen {user}, birkaç mesajla tüm sahneyi ele geçirdi! ({value})',
+        'Sessizce geldi, damgasını vurdu ve gitti: haftanın keskin nişancısı {user}! ({value})',
+      ],
+      resmi: [
+        'Mesaj başına en yüksek Starboard ve Rep oranına {user} ulaştı. ({value})',
+        'Etkileşim verimliliği kategorisinde {user} en yüksek skoru elde etti. ({value})',
+        'Az mesajla en yüksek topluluk takdirini toplayan üye {user} oldu. ({value})',
+        'Haftanın kalite-etki oranında liderlik {user} adına kaydedildi. ({value})',
+      ],
+      kaos: [
+        'Sohbete girip tek cümleyle ortalığı karıştıran {user} sessizce şovu kapattı! ({value})',
+        'Gölgeden çıkıp bomba bırakıp kaybolan {user}, haftanın resmi sniper’ı! ({value})',
+        '100 mesaj atanlar izlerken {user} iki cümleyle kupayı sırtladı! ({value})',
+        'Mikrofonu bırakıp sahneden inen {user} bu hafta nokta atışı dersi verdi! ({value})',
+      ],
     },
   },
   chatterbox: {
     key: 'chatterbox',
+    section: 'social',
     defaultEmoji: '🗣️',
     defaultTitle: 'Çene Düşüğü',
     description: 'En uzun ortalama mesajı yazan (en az 15 mesaj)',
     templates: {
-      magazin: 'Roman yazar gibi mesaj atan {user} bu hafta klavyenin hakkını verdi! ({value})',
-      resmi: 'En yüksek ortalama mesaj uzunluğu {user} tarafından elde edildi. ({value})',
-      kaos: 'Tek mesajda tez savunması yazan {user} okuma bayramı ilan ettirdi! ({value})',
+      magazin: [
+        'Roman yazar gibi mesaj atan {user} bu hafta klavyenin hakkını verdi! ({value})',
+        'Detaycı anlatımıyla sohbeti köşe yazısına çeviren {user} haftanın yazarı! ({value})',
+        'Kısa cevap nedir bilmeyen {user}, her mesajda yeni bir bölüm yayınladı! ({value})',
+        'Sunucunun resmi köşe yazarı {user}, paragraf rekoruyla gündemde! ({value})',
+      ],
+      resmi: [
+        'En yüksek ortalama mesaj uzunluğu {user} tarafından elde edildi. ({value})',
+        'Mesaj başına karakter ortalamasında {user} haftanın birincisi oldu. ({value})',
+        'Haftanın en detaylı yazılı katkılarını {user} sundu. ({value})',
+        'Yazılı içerik hacmi ortalamasında {user} zirvede yer aldı. ({value})',
+      ],
+      kaos: [
+        'Tek mesajda tez savunması yazan {user} okuma bayramı ilan ettirdi! ({value})',
+        '"Devamını Oku" butonunu icat ettiren {user}, klavyeye acımadı! ({value})',
+        'Sohbet kutusunu Word belgesi sanan {user} haftanın destan yazarı oldu! ({value})',
+        'Enter tuşunu unutan {user}, tek paragrafta 3 sezonluk hikâye anlattı! ({value})',
+      ],
     },
   },
   star_magnet: {
     key: 'star_magnet',
+    section: 'social',
     defaultEmoji: '⭐',
     defaultTitle: 'Starboard Yıldızı',
     description: 'Bu hafta Starboard panosuna en çok çıkan üye',
     templates: {
-      magazin:
+      magazin: [
         'Sözleri altın harflerle Starboard panosuna kazınan {user} haftanın fenomeni! ({value})',
-      resmi: 'Hafta boyunca Starboard arşivine en çok giren üye {user} oldu. ({value})',
-      kaos: 'Ne yazsa yıldız yağan {user} Starboard kanalını kendi günlüğüne çevirdi! ({value})',
+        'Her mesajı efsaneleşen {user}, Starboard müzesinin başköşesine kuruldu! ({value})',
+        'Haftanın en çok alkışlanan kalemi {user}, yıldız yağmuruna tutuldu! ({value})',
+        'Efsane anlar arşivinde bu hafta en çok {user} imzası vardı! ({value})',
+      ],
+      resmi: [
+        'Hafta boyunca Starboard arşivine en çok giren üye {user} oldu. ({value})',
+        'Topluluk tarafından en fazla yıldızlanan mesajların sahibi {user} oldu. ({value})',
+        'Starboard kayıtlarında bu haftanın lideri {user} olarak belirlendi. ({value})',
+        'Haftanın en çok öne çıkarılan içerikleri {user} tarafından paylaşıldı. ({value})',
+      ],
+      kaos: [
+        'Ne yazsa yıldız yağan {user} Starboard kanalını kendi günlüğüne çevirdi! ({value})',
+        'Starboard’da kira ödemeden yaşayan {user} bu hafta yine şov yaptı! ({value})',
+        'Sohbette öksürse yıldız toplayan {user}, haftanın altın madeni! ({value})',
+        'Botun Starboard motorunu tek başına çalıştıran {user} tebrikleri kabul ediyor! ({value})',
+      ],
     },
   },
   emoji_king: {
     key: 'emoji_king',
+    section: 'social',
     defaultEmoji: '🔥',
     defaultTitle: 'Sohbetin Ateşi',
     description: 'En çok yanıt alan ve tepki dağıtarak enerjiyi yüksek tutan üye',
     templates: {
-      magazin:
+      magazin: [
         'Sohbetin nabzını tutan {user} her köşede tepki ve yanıt fırtınası estirdi! ({value})',
-      resmi: 'Alınan yanıt ve verilen tepki toplamında {user} haftanın lideri oldu. ({value})',
-      kaos: 'Her mesaja tepki basıp herkesi sohbete çeken {user} sunucunun resmi enerji içeceği! ({value})',
+        'Girdiği her kanala hayat veren {user}, haftanın en yüksek enerjili ismi oldu! ({value})',
+        'Sohbetin dinamosu {user} olmadan bu hafta gerçekten eksik kalırdı! ({value})',
+        'Tepkileri ve muhabbetiyle herkesi ekrana kilitleyen {user} haftanın parlayanı! ({value})',
+      ],
+      resmi: [
+        'Alınan yanıt ve verilen tepki toplamında {user} haftanın lideri oldu. ({value})',
+        'Sohbet etkileşim ve reaksiyon endeksinde {user} birinci sırada yer aldı. ({value})',
+        'Haftalık topluluk enerjisi kategorisinde {user} en yüksek puana ulaştı. ({value})',
+        'Yanıt ve tepki katılımında haftanın en aktif üyesi {user} oldu. ({value})',
+      ],
+      kaos: [
+        'Her mesaja tepki basıp herkesi sohbete çeken {user} sunucunun resmi enerji içeceği! ({value})',
+        'Sohbet ölmeye kalksa kalp masajı yapan {user} bu hafta yine alev aldı! ({value})',
+        'Emoji butonunu aşındıran {user} tek başına 3 kanalın nabzını yükseltti! ({value})',
+        'Sohbetteki gürültü ve neşenin baş sorumlusu {user} gözaltına alındı! ({value})',
+      ],
+    },
+  },
+  wordle_master: {
+    key: 'wordle_master',
+    section: 'games',
+    defaultEmoji: '🟩',
+    defaultTitle: 'Wordle Dâhisi',
+    description: 'Bu hafta Günlük Türkçe Wordle’da en çok ve en az hamlede çözüm yapan üye',
+    templates: {
+      magazin: [
+        '5 harfli kelimelerin korkulu rüyası {user}, bu hafta Wordle tahtasını fethetti! ({value})',
+        'TDK’yı cebinde gezdiren {user}, yeşil kutucuk yağmuruyla zirvede! ({value})',
+        'Her gün nokta atışı tahminlerle şaşırtan {user} haftanın kelime ustası oldu! ({value})',
+        'Kelime hazinesiyle rakiplerine göz açtırmayan {user} Wordle tahtının sahibi! ({value})',
+      ],
+      resmi: [
+        'Haftalık Günlük Türkçe Wordle performansında {user} birinci sırada yer aldı. ({value})',
+        'En yüksek çözüm sayısı ve hamle verimliliğiyle {user} haftanın Wordle lideri oldu. ({value})',
+        'Bu haftanın kelime bulmacası klasmanında zirve {user} adına kaydedildi. ({value})',
+        'Günlük Wordle istatistiklerinde haftanın en istikrarlı oyuncusu {user} oldu. ({value})',
+      ],
+      kaos: [
+        'Sözlüğü yutmuş gibi oynayan {user}, Wordle botunu terletti! ({value})',
+        'Millet 6. tahminde ter dökerken {user} yeşil kareleri dizip geçti! ({value})',
+        'TDK Başkanı gizli hesapla aramızda mı? {user} bu hafta Wordle’ı dağıttı! ({value})',
+        'Kafasında 5 harfli radarla gezen {user}, haftanın Wordle canavarı! ({value})',
+      ],
+    },
+  },
+  event_hunter: {
+    key: 'event_hunter',
+    section: 'games',
+    defaultEmoji: '🎪',
+    defaultTitle: 'Etkinlik Avcısı',
+    description: 'Bu hafta sohbet etkinliklerinde en çok galibiyet toplayan üye',
+    templates: {
+      magazin: [
+        'Etkinlik zili çaldığı an sahneye fırlayan {user} kupaları silip süpürdü! ({value})',
+        'Refleksleriyle rakiplerini çaresiz bırakan {user}, haftanın etkinlik yıldızı! ({value})',
+        'Sayı tahmini, kelime, bilgi demeden hepsini toplayan {user} zirvede! ({value})',
+        'Etkinlik kanalının yenilmez ismi {user} bu hafta yine podyumun tepesinde! ({value})',
+      ],
+      resmi: [
+        'Hafta boyunca düzenlenen sohbet etkinliklerinde en fazla galibiyeti {user} elde etti. ({value})',
+        'Etkinlik şampiyonluk sıralamasında {user} haftayı birinci tamamladı. ({value})',
+        'Bu haftanın en yüksek etkinlik kazanım sayısı {user} adına tescillendi. ({value})',
+        'Topluluk etkinlikleri genel klasmanında {user} liderlik koltuğuna oturdu. ({value})',
+      ],
+      kaos: [
+        'Bot soruyu bitirmeden cevabı yapıştıran {user} etkinlik kanalını tekeline aldı! ({value})',
+        'Klavyesinde nitro takılı olduğundan şüphelenilen {user}, tüm ödülleri süpürdü! ({value})',
+        'Diğerleri soruyu okurken {user} çoktan VP’leri cebine indirmişti! ({value})',
+        'Etkinlik kanalında {user} görünce herkesin şansı %80 düşüyor! ({value})',
+      ],
     },
   },
 };
 
+export interface GazetteRunnerUp {
+  primaryUserId: string;
+  secondaryUserId?: string;
+  valueText: string;
+}
+
 export interface GazetteAwardEntry {
   category: GazetteCategoryKey;
+  section: GazetteSectionKey;
   emoji: string;
   title: string;
   primaryUserId: string;
   secondaryUserId?: string;
   valueText: string;
   headline: string;
+  runnerUp?: GazetteRunnerUp;
+}
+
+export interface GazetteCoverMvp {
+  userId: string;
+  awardCount: number;
+  awardBadges: string[];
+  blurb: string;
 }
 
 export interface GazetteServerSummary {
@@ -159,6 +369,11 @@ export interface GazetteServerSummary {
   totalStarboards: number;
   activeMembers: number;
   longestSessionMinutes: number;
+  prevTotalMessages: number;
+  messagesDeltaPct: number | null;
+  dominantVibeText: string | null;
+  totalWordleWins: number;
+  totalEventWins: number;
 }
 
 export interface GazetteEdition {
@@ -166,6 +381,7 @@ export interface GazetteEdition {
   weekKey: string;
   issueNumber: number;
   config: GazetteConfig;
+  mvp: GazetteCoverMvp | null;
   awards: GazetteAwardEntry[];
   summary: GazetteServerSummary;
   customStories: GazetteCustomStory[];
@@ -227,6 +443,34 @@ function renderTemplate(
     .replaceAll('{value}', params.valueText);
 }
 
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function pickRotatingTemplate(templates: readonly string[], seed: string): string {
+  if (templates.length === 0) return '{user} ({value})';
+  return templates[hashSeed(seed) % templates.length]!;
+}
+
+export function collectGazetteUserIds(edition: GazetteEdition): string[] {
+  const ids = new Set<string>();
+  if (edition.mvp) ids.add(edition.mvp.userId);
+  for (const award of edition.awards) {
+    ids.add(award.primaryUserId);
+    if (award.secondaryUserId) ids.add(award.secondaryUserId);
+    if (award.runnerUp) {
+      ids.add(award.runnerUp.primaryUserId);
+      if (award.runnerUp.secondaryUserId) ids.add(award.runnerUp.secondaryUserId);
+    }
+  }
+  return Array.from(ids);
+}
+
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 export class GazetteService {
@@ -282,13 +526,21 @@ export class GazetteService {
       return buildDefaultGazetteConfig(guildId, this.now());
     }
     const defaults = buildDefaultGazetteConfig(guildId, this.now());
+    let enabledCategories =
+      existing.enabledCategories.length > 0
+        ? [...existing.enabledCategories]
+        : [...defaults.enabledCategories];
+
+    // If a guild had all 7 legacy categories enabled (never customized off), auto-enable new v2 categories
+    const hadAllLegacy = LEGACY_GAZETTE_CATEGORIES.every((c) => enabledCategories.includes(c));
+    if (hadAllLegacy && enabledCategories.length === LEGACY_GAZETTE_CATEGORIES.length) {
+      enabledCategories = [...ALL_GAZETTE_CATEGORIES];
+    }
+
     return {
       ...defaults,
       ...existing,
-      enabledCategories:
-        existing.enabledCategories.length > 0
-          ? existing.enabledCategories
-          : defaults.enabledCategories,
+      enabledCategories,
       categoryOverrides: existing.categoryOverrides ?? {},
       customStories: existing.customStories ?? [],
     };
@@ -556,12 +808,23 @@ export class GazetteService {
     config: GazetteConfig,
     metrics: GazetteUserMetrics[],
     pairs: GazettePairMetrics[],
+    extra: {
+      weekKey: string;
+      issueNumber: number;
+      wordlePlays: WordlePlay[];
+      eventWinners: WeeklyUserStats[];
+    },
   ): GazetteAwardEntry | null {
     const meta = GAZETTE_CATEGORY_META[category];
     const override = config.categoryOverrides[category];
     const emoji = override?.emoji?.trim() || meta.defaultEmoji;
     const title = override?.title?.trim() || meta.defaultTitle;
-    const template = override?.template?.trim() || meta.templates[config.tone];
+    const template =
+      override?.template?.trim() ||
+      pickRotatingTemplate(
+        meta.templates[config.tone],
+        `${config.guildId}:${extra.weekKey}:${extra.issueNumber}:${category}`,
+      );
 
     if (category === 'night_owl') {
       const candidates = metrics
@@ -571,50 +834,75 @@ export class GazetteService {
       const top = candidates[0]?.m;
       if (!top) return null;
 
-      const parts: string[] = [];
-      if (top.nightMessages > 0) parts.push(`${top.nightMessages} gece mesajı`);
-      if (top.nightVoiceMinutes > 0)
-        parts.push(`${formatMinutesTr(top.nightVoiceMinutes)} gece sesi`);
-      const valueText = parts.join(' • ');
+      const formatNight = (u: GazetteUserMetrics) => {
+        const parts: string[] = [];
+        if (u.nightMessages > 0) parts.push(`${u.nightMessages} gece mesajı`);
+        if (u.nightVoiceMinutes > 0)
+          parts.push(`${formatMinutesTr(u.nightVoiceMinutes)} gece sesi`);
+        return parts.join(' • ');
+      };
 
+      const valueText = formatNight(top);
+      const second = candidates[1]?.m;
       return {
         category,
+        section: meta.section,
         emoji,
         title,
         primaryUserId: top.userId,
         valueText,
         headline: renderTemplate(template, { userId: top.userId, valueText }),
+        ...(second
+          ? { runnerUp: { primaryUserId: second.userId, valueText: formatNight(second) } }
+          : {}),
       };
     }
 
     if (category === 'voice_marathon') {
-      const top = metrics
+      const candidates = metrics
         .filter((m) => m.longestVoiceSessionMinutes > 0)
-        .sort((a, b) => b.longestVoiceSessionMinutes - a.longestVoiceSessionMinutes)[0];
+        .sort((a, b) => b.longestVoiceSessionMinutes - a.longestVoiceSessionMinutes);
+      const top = candidates[0];
       if (!top) return null;
 
       const valueText = formatMinutesTr(top.longestVoiceSessionMinutes);
+      const second = candidates[1];
       return {
         category,
+        section: meta.section,
         emoji,
         title,
         primaryUserId: top.userId,
         valueText,
         headline: renderTemplate(template, { userId: top.userId, valueText }),
+        ...(second
+          ? {
+              runnerUp: {
+                primaryUserId: second.userId,
+                valueText: formatMinutesTr(second.longestVoiceSessionMinutes),
+              },
+            }
+          : {}),
       };
     }
 
     if (category === 'best_duo') {
-      const top = pairs[0];
-      if (!top || top.score <= 0) return null;
+      const validPairs = pairs.filter((p) => p.score > 0);
+      const top = validPairs[0];
+      if (!top) return null;
 
-      const parts: string[] = [];
-      if (top.replyCount > 0) parts.push(`${top.replyCount} yanıt`);
-      if (top.repCount > 0) parts.push(`${top.repCount} Rep`);
-      const valueText = parts.join(' • ') || `${top.score} etkileşim`;
+      const formatPair = (p: GazettePairMetrics) => {
+        const parts: string[] = [];
+        if (p.replyCount > 0) parts.push(`${p.replyCount} yanıt`);
+        if (p.repCount > 0) parts.push(`${p.repCount} Rep`);
+        return parts.join(' • ') || `${p.score} etkileşim`;
+      };
 
+      const valueText = formatPair(top);
+      const second = validPairs[1];
       return {
         category,
+        section: meta.section,
         emoji,
         title,
         primaryUserId: top.userA,
@@ -625,6 +913,15 @@ export class GazetteService {
           userId2: top.userB,
           valueText,
         }),
+        ...(second
+          ? {
+              runnerUp: {
+                primaryUserId: second.userA,
+                secondaryUserId: second.userB,
+                valueText: formatPair(second),
+              },
+            }
+          : {}),
       };
     }
 
@@ -640,18 +937,26 @@ export class GazetteService {
       const top = candidates[0]?.m;
       if (!top) return null;
 
-      const parts: string[] = [`${top.messages} mesaj`];
-      if (top.starboardCount > 0) parts.push(`${top.starboardCount} Starboard`);
-      if (top.repCount > 0) parts.push(`${top.repCount} Rep`);
-      const valueText = parts.join(' • ');
+      const formatSilent = (u: GazetteUserMetrics) => {
+        const parts: string[] = [`${u.messages} mesaj`];
+        if (u.starboardCount > 0) parts.push(`${u.starboardCount} Starboard`);
+        if (u.repCount > 0) parts.push(`${u.repCount} Rep`);
+        return parts.join(' • ');
+      };
 
+      const valueText = formatSilent(top);
+      const second = candidates[1]?.m;
       return {
         category,
+        section: meta.section,
         emoji,
         title,
         primaryUserId: top.userId,
         valueText,
         headline: renderTemplate(template, { userId: top.userId, valueText }),
+        ...(second
+          ? { runnerUp: { primaryUserId: second.userId, valueText: formatSilent(second) } }
+          : {}),
       };
     }
 
@@ -666,30 +971,127 @@ export class GazetteService {
       if (!top) return null;
 
       const valueText = `ort. ${top.avgChars} karakter/mesaj (${top.m.messages} mesaj)`;
+      const second = candidates[1];
       return {
         category,
+        section: meta.section,
         emoji,
         title,
         primaryUserId: top.m.userId,
         valueText,
         headline: renderTemplate(template, { userId: top.m.userId, valueText }),
+        ...(second
+          ? {
+              runnerUp: {
+                primaryUserId: second.m.userId,
+                valueText: `ort. ${second.avgChars} karakter`,
+              },
+            }
+          : {}),
       };
     }
 
     if (category === 'star_magnet') {
-      const top = metrics
+      const candidates = metrics
         .filter((m) => m.starboardCount > 0)
-        .sort((a, b) => b.starboardCount - a.starboardCount)[0];
+        .sort((a, b) => b.starboardCount - a.starboardCount);
+      const top = candidates[0];
       if (!top) return null;
 
       const valueText = `${top.starboardCount} kez Starboard'a çıktı`;
+      const second = candidates[1];
       return {
         category,
+        section: meta.section,
         emoji,
         title,
         primaryUserId: top.userId,
         valueText,
         headline: renderTemplate(template, { userId: top.userId, valueText }),
+        ...(second
+          ? {
+              runnerUp: {
+                primaryUserId: second.userId,
+                valueText: `${second.starboardCount} Starboard`,
+              },
+            }
+          : {}),
+      };
+    }
+
+    if (category === 'wordle_master') {
+      const byUser = new Map<
+        string,
+        { wins: number; totalAttempts: number; bestAttempts: number }
+      >();
+      for (const play of extra.wordlePlays) {
+        if (play.status !== 'won') continue;
+        const curr = byUser.get(play.userId) ?? { wins: 0, totalAttempts: 0, bestAttempts: 6 };
+        curr.wins += 1;
+        curr.totalAttempts += play.attempts;
+        curr.bestAttempts = Math.min(curr.bestAttempts, play.attempts);
+        byUser.set(play.userId, curr);
+      }
+
+      const candidates = Array.from(byUser.entries())
+        .map(([userId, stat]) => ({
+          userId,
+          wins: stat.wins,
+          avgAttempts: stat.totalAttempts / stat.wins,
+          bestAttempts: stat.bestAttempts,
+        }))
+        .sort(
+          (a, b) =>
+            b.wins - a.wins || a.avgAttempts - b.avgAttempts || a.bestAttempts - b.bestAttempts,
+        );
+
+      const top = candidates[0];
+      if (!top) return null;
+
+      const formatWordle = (c: (typeof candidates)[number]) =>
+        `${c.wins} çözüm • ort. ${c.avgAttempts.toFixed(1)}/6`;
+      const valueText = formatWordle(top);
+      const second = candidates[1];
+
+      return {
+        category,
+        section: meta.section,
+        emoji,
+        title,
+        primaryUserId: top.userId,
+        valueText,
+        headline: renderTemplate(template, { userId: top.userId, valueText }),
+        ...(second
+          ? { runnerUp: { primaryUserId: second.userId, valueText: formatWordle(second) } }
+          : {}),
+      };
+    }
+
+    if (category === 'event_hunter') {
+      const candidates = extra.eventWinners
+        .filter((w) => w.eventWins > 0)
+        .sort((a, b) => b.eventWins - a.eventWins);
+      const top = candidates[0];
+      if (!top) return null;
+
+      const valueText = `${top.eventWins} etkinlik galibiyeti`;
+      const second = candidates[1];
+      return {
+        category,
+        section: meta.section,
+        emoji,
+        title,
+        primaryUserId: top.userId,
+        valueText,
+        headline: renderTemplate(template, { userId: top.userId, valueText }),
+        ...(second
+          ? {
+              runnerUp: {
+                primaryUserId: second.userId,
+                valueText: `${second.eventWins} galibiyet`,
+              },
+            }
+          : {}),
       };
     }
 
@@ -702,31 +1104,160 @@ export class GazetteService {
     if (!top) return null;
 
     const valueText = `${top.repliesReceived} yanıt aldı • ${top.reactionsGiven} tepki verdi`;
+    const second = candidates[1]?.m;
     return {
       category,
+      section: meta.section,
       emoji,
       title,
       primaryUserId: top.userId,
       valueText,
       headline: renderTemplate(template, { userId: top.userId, valueText }),
+      ...(second
+        ? {
+            runnerUp: {
+              primaryUserId: second.userId,
+              valueText: `${second.repliesReceived + second.reactionsGiven} etkileşim`,
+            },
+          }
+        : {}),
+    };
+  }
+
+  private computeCoverMvp(
+    config: GazetteConfig,
+    awards: GazetteAwardEntry[],
+    metrics: GazetteUserMetrics[],
+    weekKey: string,
+    issueNumber: number,
+  ): GazetteCoverMvp | null {
+    if (awards.length === 0) return null;
+
+    const awardsByUser = new Map<string, string[]>();
+    for (const award of awards) {
+      const badge = `${award.emoji} ${award.title}`;
+      const listA = awardsByUser.get(award.primaryUserId) ?? [];
+      listA.push(badge);
+      awardsByUser.set(award.primaryUserId, listA);
+
+      if (award.secondaryUserId) {
+        const listB = awardsByUser.get(award.secondaryUserId) ?? [];
+        listB.push(badge);
+        awardsByUser.set(award.secondaryUserId, listB);
+      }
+    }
+
+    const metricMap = new Map(metrics.map((m) => [m.userId, m]));
+    const ranked = Array.from(awardsByUser.entries())
+      .map(([userId, badges]) => {
+        const m = metricMap.get(userId);
+        const activityScore =
+          (m?.messages ?? 0) +
+          (m?.repCount ?? 0) * 15 +
+          (m?.starboardCount ?? 0) * 25 +
+          (m?.longestVoiceSessionMinutes ?? 0) * 2 +
+          (m?.repliesReceived ?? 0) * 3;
+        return { userId, badges, count: badges.length, activityScore };
+      })
+      .sort((a, b) => b.count - a.count || b.activityScore - a.activityScore);
+
+    const winner = ranked[0];
+    if (!winner) return null;
+
+    const blurbPool: Record<GazetteTone, readonly string[]> = {
+      magazin: [
+        'Bu haftanın manşetlerine adını altın harflerle yazdıran kapak yüzümüz!',
+        'Objektifler nereye dönse karşımıza çıktı — haftanın tartışmasız başrolü!',
+        'Sohbetten sese her köşede iz bırakan haftanın en çok konuşulan ismi!',
+      ],
+      resmi: [
+        'Haftalık çoklu kategori performansında genel klasman birincisi olarak öne çıktı.',
+        'Haftanın en yüksek genel topluluk katkı endeksine ulaşan üye oldu.',
+        'Birden fazla alanda sergilediği istikrarla haftanın kapak yıldızı seçildi.',
+      ],
+      kaos: [
+        'Sunucuyu tek başına sırtlayıp gazetenin kapağına zorla giren efsane!',
+        'Bu hafta her taşın altından çıktı — ödülleri bavulla eve götürüyor!',
+        'Botun istatistik motorunu en çok mesaiye bırakan haftanın baş kahramanı!',
+      ],
+    };
+
+    return {
+      userId: winner.userId,
+      awardCount: winner.count,
+      awardBadges: winner.badges,
+      blurb: pickRotatingTemplate(
+        blurbPool[config.tone],
+        `mvp:${config.guildId}:${weekKey}:${issueNumber}`,
+      ),
     };
   }
 
   async buildEdition(guildId: string, weekKey = this.getCurrentWeekKey()): Promise<GazetteEdition> {
-    const [config, metrics, pairs] = await Promise.all([
-      this.getConfig(guildId),
-      this.repo.getGazetteWeekMetrics(guildId, weekKey),
-      this.repo.getGazetteWeekPairs(guildId, weekKey, 10),
-    ]);
+    const prevWeekKey = getPreviousWeekKey(weekKey);
+    const weekDays = getWeekCalendarDays(weekKey);
+
+    const [config, metrics, pairs, prevMetrics, eventWinners, wordleByDay, vibeByDay] =
+      await Promise.all([
+        this.getConfig(guildId),
+        this.repo.getGazetteWeekMetrics(guildId, weekKey),
+        this.repo.getGazetteWeekPairs(guildId, weekKey, 10),
+        prevWeekKey ? this.repo.getGazetteWeekMetrics(guildId, prevWeekKey) : Promise.resolve([]),
+        this.repo.getWeeklyTop(guildId, weekKey, 'eventWins', 5),
+        Promise.all(weekDays.map((day) => this.repo.getWordleDayPlays(guildId, day))),
+        Promise.all(weekDays.map((day) => this.repo.getVibeCheckDay(guildId, day))),
+      ]);
+
+    const wordlePlays = wordleByDay.flat();
+    const issueNumber = Math.max(1, config.issueNumber + 1);
 
     const awards: GazetteAwardEntry[] = [];
     for (const category of config.enabledCategories) {
-      const award = this.computeAward(category, config, metrics, pairs);
+      const award = this.computeAward(category, config, metrics, pairs, {
+        weekKey,
+        issueNumber,
+        wordlePlays,
+        eventWinners,
+      });
       if (award) awards.push(award);
     }
 
+    const totalMessages = metrics.reduce((sum, m) => sum + m.messages, 0);
+    const prevTotalMessages = prevMetrics.reduce((sum, m) => sum + m.messages, 0);
+    const messagesDeltaPct =
+      prevTotalMessages > 0
+        ? Math.round(((totalMessages - prevTotalMessages) / prevTotalMessages) * 100)
+        : null;
+
+    // Aggregate weekly dominant Vibe Check mood
+    const vibeCounts: Record<VibeMoodKey, number> = {
+      energetic: 0,
+      gaming: 0,
+      chill: 0,
+      tired: 0,
+      low: 0,
+    };
+    let totalVibeVotes = 0;
+    for (const dayState of vibeByDay) {
+      if (!dayState) continue;
+      for (const mood of Object.values(dayState.votes)) {
+        if (mood in vibeCounts) {
+          vibeCounts[mood] += 1;
+          totalVibeVotes += 1;
+        }
+      }
+    }
+    let dominantVibeText: string | null = null;
+    if (totalVibeVotes > 0) {
+      const topMood = [...VIBE_MOODS].sort((a, b) => vibeCounts[b.key] - vibeCounts[a.key])[0];
+      if (topMood && vibeCounts[topMood.key] > 0) {
+        const pct = Math.round((vibeCounts[topMood.key] / totalVibeVotes) * 100);
+        dominantVibeText = `${topMood.emoji} ${topMood.label} (%${pct})`;
+      }
+    }
+
     const summary: GazetteServerSummary = {
-      totalMessages: metrics.reduce((sum, m) => sum + m.messages, 0),
+      totalMessages,
       totalNightMessages: metrics.reduce((sum, m) => sum + m.nightMessages, 0),
       totalReps: metrics.reduce((sum, m) => sum + m.repCount, 0),
       totalStarboards: metrics.reduce((sum, m) => sum + m.starboardCount, 0),
@@ -735,13 +1266,21 @@ export class GazetteService {
         (max, m) => Math.max(max, m.longestVoiceSessionMinutes),
         0,
       ),
+      prevTotalMessages,
+      messagesDeltaPct,
+      dominantVibeText,
+      totalWordleWins: wordlePlays.filter((p) => p.status === 'won').length,
+      totalEventWins: eventWinners.reduce((sum, w) => sum + w.eventWins, 0),
     };
+
+    const mvp = this.computeCoverMvp(config, awards, metrics, weekKey, issueNumber);
 
     return {
       guildId,
       weekKey,
-      issueNumber: Math.max(1, config.issueNumber + 1),
+      issueNumber,
       config,
+      mvp,
       awards,
       summary,
       customStories: config.customStories,
@@ -834,15 +1373,19 @@ export class GazetteService {
     }
 
     const guild = client.guilds?.cache?.get(guildId) ?? null;
-    const displayNames = !config.mentionWinners
-      ? await resolveDisplayNames(client, guild, uniqueWinnerIds)
-      : undefined;
+    const allUserIds = collectGazetteUserIds(edition);
+    const [displayNames, mvpAvatarUrl] = await Promise.all([
+      resolveDisplayNames(client, guild, allUserIds),
+      edition.mvp ? resolveUserAvatarUrl(client, guild, edition.mvp.userId) : Promise.resolve(null),
+    ]);
 
     const card = buildGazetteEditionCard({
       edition,
       isPreview: false,
       rewardsDistributed: distributeRewards && rewardPoints > 0 && rewardedUserIds.length > 0,
-      ...(displayNames ? { displayNames } : {}),
+      displayNames,
+      ...(mvpAvatarUrl ? { mvpAvatarUrl } : {}),
+      ...(guild?.iconURL({ size: 256 }) ? { guildIconUrl: guild.iconURL({ size: 256 })! } : {}),
     });
 
     const shouldNotify =
@@ -889,6 +1432,13 @@ export class GazetteService {
         headline: a.headline,
         primaryUserId: a.primaryUserId,
         ...(a.secondaryUserId ? { secondaryUserId: a.secondaryUserId } : {}),
+        ...(a.runnerUp
+          ? {
+              runnerUpText: a.runnerUp.secondaryUserId
+                ? `${displayNames[a.runnerUp.primaryUserId] ?? `Üye (${a.runnerUp.primaryUserId.slice(-4)})`} & ${displayNames[a.runnerUp.secondaryUserId] ?? `Üye (${a.runnerUp.secondaryUserId.slice(-4)})`} (${a.runnerUp.valueText})`
+                : `${displayNames[a.runnerUp.primaryUserId] ?? `Üye (${a.runnerUp.primaryUserId.slice(-4)})`} (${a.runnerUp.valueText})`,
+            }
+          : {}),
       })),
       summary: edition.summary,
       customStories: edition.customStories,

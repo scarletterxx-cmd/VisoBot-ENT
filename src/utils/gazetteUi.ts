@@ -5,22 +5,27 @@ import {
   ContainerBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
+  SectionBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
   StringSelectMenuBuilder,
   TextDisplayBuilder,
+  ThumbnailBuilder,
 } from 'discord.js';
 import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { GazetteArchivedEdition, GazetteConfig } from '../db/types.js';
 import {
   ALL_GAZETTE_CATEGORIES,
   GAZETTE_CATEGORY_META,
+  GAZETTE_SECTION_META,
+  GAZETTE_SECTION_ORDER,
   GAZETTE_TONE_LABELS,
   GAZETTE_WEEKDAY_LABELS,
+  type GazetteAwardEntry,
   type GazetteEdition,
   type GazettePersonalReport,
 } from '../services/gazetteService.js';
-import { formatMinutesTr } from './time.js';
+import { formatMinutesTr, formatWeekRangeTr } from './time.js';
 import { UI_COLORS } from './ui.js';
 
 function sep(divider = true): SeparatorBuilder {
@@ -33,24 +38,47 @@ export function hexToAccentNumber(hex: string, fallback = UI_COLORS.gold): numbe
   return Number.parseInt(clean, 16);
 }
 
+function formatDeltaBadge(deltaPct: number | null | undefined): string {
+  if (deltaPct === null || deltaPct === undefined) return '';
+  if (deltaPct > 0) return ` *(📈 +%${deltaPct})*`;
+  if (deltaPct < 0) return ` *(📉 %${deltaPct})*`;
+  return ' *(➖ Sabit)*';
+}
+
 export function buildGazetteEditionCard(params: {
   edition: GazetteEdition;
   isPreview: boolean;
   rewardsDistributed?: boolean;
   displayNames?: Record<string, string>;
+  mvpAvatarUrl?: string | null;
+  guildIconUrl?: string | null;
 }): ContainerBuilder {
-  const { edition, isPreview, rewardsDistributed, displayNames } = params;
-  const { config, awards, summary, customStories } = edition;
+  const { edition, isPreview, rewardsDistributed, displayNames, mvpAvatarUrl, guildIconUrl } =
+    params;
+  const { config, mvp, awards, summary, customStories } = edition;
   const usePlainNames = Boolean(displayNames && (isPreview || !config.mentionWinners));
+
+  const formatUser = (userId: string): string => {
+    if (usePlainNames && displayNames) {
+      return displayNames[userId] ? `**${displayNames[userId]}**` : `**Üye (${userId.slice(-4)})**`;
+    }
+    return `<@${userId}>`;
+  };
+
+  const formatPlainUser = (userId: string): string =>
+    displayNames?.[userId] ? `**${displayNames[userId]}**` : `**Üye (${userId.slice(-4)})**`;
+
   const formatHeadline = (headline: string): string => {
     if (!usePlainNames || !displayNames) return headline;
     return headline.replace(/<@(\d+)>/g, (_m, id: string) =>
       displayNames[id] ? `**${displayNames[id]}**` : `Üye (${id.slice(-4)})`,
     );
   };
+
   const toneMeta = GAZETTE_TONE_LABELS[config.tone];
   const weekdayLabel = GAZETTE_WEEKDAY_LABELS[config.publishWeekday] ?? 'Pazar';
   const hourLabel = `${String(config.publishHour).padStart(2, '0')}:00`;
+  const weekRangeLabel = formatWeekRangeTr(edition.weekKey);
 
   const container = new ContainerBuilder().setAccentColor(
     hexToAccentNumber(config.accentColorHex, UI_COLORS.gold),
@@ -72,36 +100,100 @@ export function buildGazetteEditionCard(params: {
   }
   mastheadLines.push(
     isPreview
-      ? `# 🗞️ ${config.paperName} • Canlı Önizleme`
+      ? `# 🗞️ ${config.paperName} • Canlı Baskı`
       : `# 🗞️ ${config.paperName} • Sayı #${edition.issueNumber}`,
   );
   mastheadLines.push(
-    `*${config.subtitle}*  •  \`${edition.weekKey}\`  •  ${toneMeta.emoji} ${toneMeta.label}`,
+    `*${config.subtitle}*\n📅 **${weekRangeLabel}**  •  ${toneMeta.emoji} ${toneMeta.label}`,
   );
 
-  container
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(mastheadLines.join('\n')))
-    .addSeparatorComponents(sep());
-
-  if (awards.length > 0) {
-    const awardBlocks = awards.map(
-      (award) => `**${award.emoji} ${award.title}**\n> ${formatHeadline(award.headline)}`,
-    );
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(awardBlocks.join('\n\n')),
+  if (!config.bannerUrl && guildIconUrl) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(mastheadLines.join('\n')))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(guildIconUrl)),
     );
   } else {
     container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(mastheadLines.join('\n')),
+    );
+  }
+
+  container.addSeparatorComponents(sep());
+
+  // Cover Story / Haftanın MVP'si
+  if (mvp) {
+    const mvpTitle =
+      mvp.awardCount >= 2
+        ? `${formatUser(mvp.userId)}  •  \`${mvp.awardCount} köşede zirvede!\``
+        : `${formatUser(mvp.userId)}  •  \`Haftanın Kapak Yüzü\``;
+    const mvpText = [
+      `### 👑 KAPAK HABERİ • Haftanın Yıldızı`,
+      mvpTitle,
+      `*${mvp.blurb}*`,
+      `> ${mvp.awardBadges.join('  •  ')}`,
+    ].join('\n');
+
+    if (mvpAvatarUrl) {
+      container.addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(mvpText))
+          .setThumbnailAccessory(new ThumbnailBuilder().setURL(mvpAvatarUrl)),
+      );
+    } else {
+      container.addTextDisplayComponents(new TextDisplayBuilder().setContent(mvpText));
+    }
+    container.addSeparatorComponents(sep());
+  }
+
+  if (awards.length > 0) {
+    const bySection = new Map<string, GazetteAwardEntry[]>();
+    for (const award of awards) {
+      const list = bySection.get(award.section) ?? [];
+      list.push(award);
+      bySection.set(award.section, list);
+    }
+
+    const activeSections = GAZETTE_SECTION_ORDER.filter(
+      (sec) => (bySection.get(sec)?.length ?? 0) > 0,
+    );
+
+    activeSections.forEach((sectionKey, idx) => {
+      const secMeta = GAZETTE_SECTION_META[sectionKey];
+      const secAwards = bySection.get(sectionKey) ?? [];
+      const blocks = secAwards.map((award) => {
+        const lines = [`**${award.emoji} ${award.title}**`, `> ${formatHeadline(award.headline)}`];
+        if (award.runnerUp) {
+          const runnerLabel = award.runnerUp.secondaryUserId
+            ? `${formatPlainUser(award.runnerUp.primaryUserId)} & ${formatPlainUser(award.runnerUp.secondaryUserId)}`
+            : formatPlainUser(award.runnerUp.primaryUserId);
+          lines.push(`-# 🥈 Kıl payı: ${runnerLabel} *(${award.runnerUp.valueText})*`);
+        }
+        return lines.join('\n');
+      });
+
+      if (idx > 0) {
+        container.addSeparatorComponents(sep(false));
+      }
+
+      container.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          [`### ${secMeta.emoji} ${secMeta.title}`, ...blocks].join('\n\n'),
+        ),
+      );
+    });
+  } else {
+    container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        'Henüz bu haftaki baskı için yeterli veri birikmedi. Sohbet, ses kanalı, yanıt, Rep ve Starboard aktivitesiyle köşeler otomatik dolmaya başlar!',
+        'Henüz bu haftaki baskı için yeterli veri birikmedi. Sohbet, ses kanalı, Wordle, etkinlik, Rep ve Starboard aktivitesiyle köşeler otomatik dolmaya başlar!',
       ),
     );
   }
 
   if (customStories.length > 0) {
-    const storyLines = customStories.map((story) => `• **${story.title}** — ${story.body}`);
+    const storyLines = customStories.map((story) => `> • **${story.title}** — ${story.body}`);
     container
-      .addSeparatorComponents(sep(false))
+      .addSeparatorComponents(sep())
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           [`### ✍️ Editörden Özel Haberler`, ...storyLines].join('\n'),
@@ -112,17 +204,31 @@ export function buildGazetteEditionCard(params: {
   if (config.showServerStats) {
     const longestText =
       summary.longestSessionMinutes > 0 ? formatMinutesTr(summary.longestSessionMinutes) : '—';
+    const deltaBadge = formatDeltaBadge(summary.messagesDeltaPct);
+
+    const pulseLines = [
+      `### 📊 Haftanın Sunucu Nabzı`,
+      `> 💬 Mesaj: \`${summary.totalMessages.toLocaleString('tr-TR')}\`${deltaBadge}  •  🌙 Gece (02–06): \`${summary.totalNightMessages}\`  •  👥 Aktif: \`${summary.activeMembers} üye\``,
+      `> ⭐ Rep: \`${summary.totalReps}\`  •  🌟 Starboard: \`${summary.totalStarboards}\`  •  🎙️ En Uzun Ses: \`${longestText}\``,
+    ];
+
+    const extraBadges: string[] = [];
+    if (summary.dominantVibeText) {
+      extraBadges.push(`🌡️ Haftanın Modu: **${summary.dominantVibeText}**`);
+    }
+    if (summary.totalWordleWins > 0) {
+      extraBadges.push(`🟩 Wordle Çözümü: \`${summary.totalWordleWins}\``);
+    }
+    if (summary.totalEventWins > 0) {
+      extraBadges.push(`🎪 Etkinlik: \`${summary.totalEventWins}\``);
+    }
+    if (extraBadges.length > 0) {
+      pulseLines.push(`> ${extraBadges.join('  •  ')}`);
+    }
+
     container
-      .addSeparatorComponents(sep(false))
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          [
-            `**📊 Haftanın Sunucu Özeti**`,
-            `> 💬 Mesaj: \`${summary.totalMessages}\`  •  🌙 Gece (02–06): \`${summary.totalNightMessages}\`  •  ⭐ Rep: \`${summary.totalReps}\``,
-            `> 🌟 Starboard: \`${summary.totalStarboards}\`  •  👥 Aktif Üye: \`${summary.activeMembers}\`  •  🎙️ En Uzun Ses: \`${longestText}\``,
-          ].join('\n'),
-        ),
-      );
+      .addSeparatorComponents(sep())
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(pulseLines.join('\n')));
   }
 
   if (rewardsDistributed && config.rewardPoints > 0) {
@@ -179,7 +285,7 @@ export function buildGazettePersonalReportCard(params: {
       new TextDisplayBuilder().setContent(
         [
           `## 📊 ${paperName} • Kişisel Haftalık Karne`,
-          `<@${userId}> için \`${report.weekKey}\` hafta içi canlı istatistiklerin:`,
+          `<@${userId}> için **${formatWeekRangeTr(report.weekKey)}** canlı istatistiklerin:`,
         ].join('\n'),
       ),
     )
@@ -389,17 +495,21 @@ export function buildGazetteArchiveCard(params: {
       new TextDisplayBuilder().setContent(
         [
           `## 📚 ${archive.paperName} Arşivi • Sayı #${archive.issueNumber}`,
-          `*${archive.subtitle}*  •  \`${archive.weekKey}\`  •  ${toneMeta.emoji} ${toneMeta.label}`,
-          `> 📅 **Yayın Tarihi:** <t:${publishedUnix}:f>  •  📄 **Arşiv Kaydı:** \`${index + 1}/${total}\``,
+          `*${archive.subtitle}*  •  📅 **${formatWeekRangeTr(archive.weekKey)}**  •  ${toneMeta.emoji} ${toneMeta.label}`,
+          `> 🕒 **Yayın Tarihi:** <t:${publishedUnix}:f>  •  📄 **Arşiv Kaydı:** \`${index + 1}/${total}\``,
         ].join('\n'),
       ),
     )
     .addSeparatorComponents(sep());
 
   if (archive.awards.length > 0) {
-    const awardBlocks = archive.awards.map(
-      (award) => `**${award.emoji} ${award.title}**\n> ${formatHeadline(award.headline)}`,
-    );
+    const awardBlocks = archive.awards.map((award) => {
+      const lines = [`**${award.emoji} ${award.title}**`, `> ${formatHeadline(award.headline)}`];
+      if (award.runnerUpText) {
+        lines.push(`-# 🥈 Kıl payı: ${award.runnerUpText}`);
+      }
+      return lines.join('\n');
+    });
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(awardBlocks.join('\n\n')),
     );
