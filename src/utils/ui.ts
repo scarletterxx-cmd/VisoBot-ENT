@@ -691,6 +691,9 @@ function formatTransactionReason(reason: string, displayNames?: Record<string, s
   if (reason === 'blind_buddy') {
     return '🤝 Haftalık Eşleşme Görevi Ödülü';
   }
+  if (reason === 'wordle_win') {
+    return '🟩 Günlük Türkçe Wordle';
+  }
   if (reason.startsWith('weekly_champion:')) {
     const cat = reason.slice('weekly_champion:'.length);
     const labelMap: Record<string, string> = {

@@ -419,3 +419,37 @@ export interface VibeCheckDayState {
   rewardedUserIds: string[];
   updatedAt: number;
 }
+
+export type WordlePlayStatus = 'playing' | 'won' | 'lost';
+
+export interface WordleConfig {
+  guildId: string;
+  enabled: boolean;
+  channelId: string | null;
+  postHour: number;
+  baseRewardPoints: number;
+  lastPostedDay: string | null;
+  updatedAt: number;
+}
+
+export interface WordlePlay {
+  guildId: string;
+  dayKey: string;
+  userId: string;
+  guesses: string[];
+  status: WordlePlayStatus;
+  attempts: number;
+  rewardPoints: number;
+  shared: boolean;
+  startedAt: number;
+  finishedAt: number | null;
+  updatedAt: number;
+}
+
+export interface WordleUserStats {
+  played: number;
+  won: number;
+  bestAttempts: number | null;
+  currentStreak: number;
+  totalPointsEarned: number;
+}

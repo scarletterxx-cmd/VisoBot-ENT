@@ -28,6 +28,7 @@ import {
   handleShopSelectMenu,
 } from '../handlers/shopInteractionHandler.js';
 import { handleSocialButton } from '../handlers/socialInteractionHandler.js';
+import { handleWordleButton, handleWordleModal } from '../handlers/wordleInteractionHandler.js';
 import type { LeaderboardCategory } from '../services/engagementService.js';
 import { parseHexColor } from '../services/shopService.js';
 import type { BotEvent } from '../types/command.js';
@@ -85,6 +86,10 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
     return;
   }
 
+  if (await handleWordleButton(interaction)) {
+    return;
+  }
+
   const client = interaction.client as VisoClient;
   const parts = interaction.customId.split(':');
   const [namespace, arg1, arg2] = parts;
@@ -106,16 +111,20 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
         );
         return;
       }
-      const [settings, gazette, buddy, vibe, rooms] = await Promise.all([
+      const [settings, gazette, buddy, vibe, wordle, rooms] = await Promise.all([
         client.engagement.getGuildSettings(interaction.guildId),
         client.gazette.getConfig(interaction.guildId),
         client.blindBuddy.getConfig(interaction.guildId),
         client.vibeCheck.getConfig(interaction.guildId),
+        client.wordle.getConfig(interaction.guildId),
         client.rooms.getAllRooms(),
       ]);
       const activeRoomsCount = rooms.filter((r) => r.guildId === interaction.guildId).length;
       await interaction.reply(
-        v2Payload(buildSetupHealthCard({ settings, gazette, buddy, vibe, activeRoomsCount }), true),
+        v2Payload(
+          buildSetupHealthCard({ settings, gazette, buddy, vibe, wordle, activeRoomsCount }),
+          true,
+        ),
       );
       return;
     }
@@ -728,6 +737,9 @@ export const interactionCreateEvent: BotEvent<Events.InteractionCreate> = {
           return;
         }
         if (await handleGazetteModal(interaction)) {
+          return;
+        }
+        if (await handleWordleModal(interaction)) {
           return;
         }
         if (

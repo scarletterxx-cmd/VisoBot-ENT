@@ -13,6 +13,7 @@ import type {
   GazetteConfig,
   GuildSettings,
   VibeCheckConfig,
+  WordleConfig,
 } from '../db/types.js';
 import { UI_COLORS } from './ui.js';
 
@@ -68,6 +69,7 @@ const HELP_TAB_CONTENT: Record<HelpTab, { title: string; color: number; lines: s
       `• \`/haftanın-yıldızları\` — Mesaj, Ses, Rep ve Etkinlik haftalık şampiyonluk yarışı`,
       `• \`/eslesme\` — **Haftalık Rastgele Eşleşme (Blind Buddy)** — bot-doğrulamalı ortak görev (**+${ECONOMY_CONFIG.blindBuddy.defaultRewardPoints} VP**)`,
       `• \`/vibe\` — **Akşam Vibe Check** ruh hali barometresi (**+${ECONOMY_CONFIG.vibeCheck.defaultRewardPoints} VP/gün**)`,
+      `• \`/wordle\` — **Günlük Türkçe Wordle** (tüm sunucu aynı 5 harfli kelime, spoiler'sız paylaşım & sıralama)`,
       `• **⭐ Starboard:** Çok yıldız alan efsane mesajlar arşivlenir (**+${ECONOMY_CONFIG.starboard.defaultRewardPoints} VP**)`,
     ],
   },
@@ -77,7 +79,7 @@ const HELP_TAB_CONTENT: Record<HelpTab, { title: string; color: number; lines: s
     lines: [
       `• \`/mağaza-ayar\` *(indirim dahil)* · \`/oda-ayar\` · \`/etkinlik-ayar\` *(sessiz saat & ölü kanal)* · \`/etkinlik\``,
       `• \`/rep-ayar\` · \`/ses-ayar\` · \`/hoşgeldin-ayar\` · \`/starboard-ayar\` · \`/denetim-ayar\``,
-      `• \`/haftalık-ayar\` · \`/gazete-ayar\` *(arşiv dahil)* · \`/eslesme-ayar\` · \`/vibe-ayar\``,
+      `• \`/haftalık-ayar\` · \`/gazete-ayar\` *(arşiv dahil)* · \`/eslesme-ayar\` · \`/vibe-ayar\` · \`/wordle-ayar\``,
       `• \`/ping\` — Bot gecikmesi, uptime, RAM ve aktif loca durumu`,
       `• Aşağıdaki **🩺 Kurulum Kontrolü** butonuyla tüm sistemlerin kanal durumunu tek tıkla denetleyebilirsin.`,
     ],
@@ -163,9 +165,10 @@ export function buildSetupHealthCard(params: {
   gazette: GazetteConfig;
   buddy: BlindBuddyConfig;
   vibe: VibeCheckConfig;
+  wordle: WordleConfig;
   activeRoomsCount: number;
 }): ContainerBuilder {
-  const { settings, gazette, buddy, vibe, activeRoomsCount } = params;
+  const { settings, gazette, buddy, vibe, wordle, activeRoomsCount } = params;
   const ch = (id: string | null, hint: string) =>
     id ? `✅ <#${id}>` : `⚠️ Ayarlı değil (\`${hint}\`)`;
 
@@ -181,6 +184,7 @@ export function buildSetupHealthCard(params: {
     `> 🗞️ **VisoGazete:** ${ch(gazette.channelId, '/gazete-ayar takvim')}`,
     `> 🤝 **Haftalık Eşleşme:** ${ch(buddy.channelId, '/eslesme-ayar ayarla')}`,
     `> 🌡️ **Akşam Vibe Check:** ${ch(vibe.channelId, '/vibe-ayar ayarla')}`,
+    `> 🟩 **Günlük Wordle:** ${ch(wordle.channelId, '/wordle-ayar ayarla')}`,
     `> 🛡️ **Denetim Logu:** ${ch(settings.auditLogChannelId, '/denetim-ayar kanal')}`,
   ];
 
@@ -196,16 +200,17 @@ export function buildSetupHealthCard(params: {
     gazette.channelId,
     buddy.channelId,
     vibe.channelId,
+    wordle.channelId,
     settings.auditLogChannelId,
   ].filter(Boolean).length;
 
   return new ContainerBuilder()
-    .setAccentColor(configured === 12 ? UI_COLORS.emerald : UI_COLORS.amber)
+    .setAccentColor(configured === 13 ? UI_COLORS.emerald : UI_COLORS.amber)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         [
           `## 🩺 Sunucu Kurulum Kontrolü`,
-          `Toplam **${configured} / 12** sistem kanalı yapılandırılmış:`,
+          `Toplam **${configured} / 13** sistem kanalı yapılandırılmış:`,
         ].join('\n'),
       ),
     )

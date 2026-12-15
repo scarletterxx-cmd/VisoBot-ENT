@@ -18,6 +18,7 @@ import { StarboardService } from './services/starboardService.js';
 import { VibeCheckService } from './services/vibeCheckService.js';
 import { VoiceActivityService } from './services/voiceActivityService.js';
 import { WeeklyChampionsService } from './services/weeklyChampionsService.js';
+import { WordleService } from './services/wordleService.js';
 import { logger } from './utils/logger.js';
 
 let activeClient: VisoClient | null = null;
@@ -41,6 +42,7 @@ async function shutdown(signal: string): Promise<void> {
     activeClient.gazette.dispose();
     activeClient.blindBuddy.dispose();
     activeClient.vibeCheck.dispose();
+    activeClient.wordle.dispose();
     await activeClient.destroy();
   }
 
@@ -90,6 +92,9 @@ async function bootstrap(): Promise<void> {
   const vibeCheck = new VibeCheckService(repository, engagement, {
     timeZone: env.BOT_TIMEZONE,
   });
+  const wordle = new WordleService(repository, engagement, {
+    timeZone: env.BOT_TIMEZONE,
+  });
   const starboard = new StarboardService(repository, engagement, {
     onFeatured: (guildId, authorId) => gazette.recordStarboard(guildId, authorId),
   });
@@ -134,6 +139,7 @@ async function bootstrap(): Promise<void> {
     gazette,
     blindBuddy,
     vibeCheck,
+    wordle,
   );
   activeClient = client;
 

@@ -28,6 +28,8 @@ import type {
   VibeCheckDayState,
   WeeklyCategory,
   WeeklyUserStats,
+  WordleConfig,
+  WordlePlay,
 } from './types.js';
 
 interface UserDoc extends UserProfile {
@@ -73,6 +75,8 @@ export class MongoRepository implements BotRepository {
   private readonly blindBuddyWeeks: Collection<BlindBuddyWeekState>;
   private readonly vibeCheckConfigs: Collection<VibeCheckConfig>;
   private readonly vibeCheckDays: Collection<VibeCheckDayState>;
+  private readonly wordleConfigs: Collection<WordleConfig>;
+  private readonly wordlePlays: Collection<WordlePlay>;
 
   private constructor(client: MongoClient, dbName: string) {
     this.client = client;
@@ -94,6 +98,8 @@ export class MongoRepository implements BotRepository {
     this.blindBuddyWeeks = this.db.collection<BlindBuddyWeekState>('blind_buddy_weeks');
     this.vibeCheckConfigs = this.db.collection<VibeCheckConfig>('vibe_check_configs');
     this.vibeCheckDays = this.db.collection<VibeCheckDayState>('vibe_check_days');
+    this.wordleConfigs = this.db.collection<WordleConfig>('wordle_configs');
+    this.wordlePlays = this.db.collection<WordlePlay>('wordle_plays');
   }
 
   static async connect(uri: string, dbName: string): Promise<MongoRepository> {
@@ -134,6 +140,9 @@ export class MongoRepository implements BotRepository {
       this.blindBuddyWeeks.createIndex({ guildId: 1, weekKey: 1 }, { unique: true }),
       this.vibeCheckConfigs.createIndex({ guildId: 1 }, { unique: true }),
       this.vibeCheckDays.createIndex({ guildId: 1, dayKey: 1 }, { unique: true }),
+      this.wordleConfigs.createIndex({ guildId: 1 }, { unique: true }),
+      this.wordlePlays.createIndex({ guildId: 1, dayKey: 1, userId: 1 }, { unique: true }),
+      this.wordlePlays.createIndex({ guildId: 1, userId: 1, dayKey: -1 }),
     ]);
   }
 
@@ -1217,6 +1226,56 @@ export class MongoRepository implements BotRepository {
       { $set: { ...state } },
       { upsert: true },
     );
+  }
+
+  async getWordleConfig(guildId: string): Promise<WordleConfig | null> {
+    const doc = await this.wordleConfigs.findOne({ guildId }, { projection: { _id: 0 } });
+    return doc ?? null;
+  }
+
+  async upsertWordleConfig(config: WordleConfig): Promise<void> {
+    await this.wordleConfigs.updateOne(
+      { guildId: config.guildId },
+      { $set: { ...config } },
+      { upsert: true },
+    );
+  }
+
+  async getWordlePlay(guildId: string, dayKey: string, userId: string): Promise<WordlePlay | null> {
+    const doc = await this.wordlePlays.findOne(
+      { guildId, dayKey, userId },
+      { projection: { _id: 0 } },
+    );
+    return doc ?? null;
+  }
+
+  async upsertWordlePlay(play: WordlePlay): Promise<void> {
+    await this.wordlePlays.updateOne(
+      { guildId: play.guildId, dayKey: play.dayKey, userId: play.userId },
+      { $set: { ...play } },
+      { upsert: true },
+    );
+  }
+
+  async getWordleDayPlays(guildId: string, dayKey: string): Promise<WordlePlay[]> {
+    const docs = await this.wordlePlays
+      .find({ guildId, dayKey }, { projection: { _id: 0 } })
+      .toArray();
+    return docs.sort((a, b) => {
+      const aWon = a.status === 'won' ? 0 : 1;
+      const bWon = b.status === 'won' ? 0 : 1;
+      if (aWon !== bWon) return aWon - bWon;
+      if (a.attempts !== b.attempts) return a.attempts - b.attempts;
+      return (a.finishedAt ?? a.updatedAt) - (b.finishedAt ?? b.updatedAt);
+    });
+  }
+
+  async getWordleUserPlays(guildId: string, userId: string, limit = 90): Promise<WordlePlay[]> {
+    return this.wordlePlays
+      .find({ guildId, userId }, { projection: { _id: 0 } })
+      .sort({ dayKey: -1 })
+      .limit(limit)
+      .toArray();
   }
 
   async close(): Promise<void> {

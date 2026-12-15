@@ -26,6 +26,8 @@ import type {
   VibeCheckDayState,
   WeeklyCategory,
   WeeklyUserStats,
+  WordleConfig,
+  WordlePlay,
 } from './types.js';
 
 export interface BotRepository {
@@ -228,6 +230,14 @@ export interface BotRepository {
   upsertVibeCheckConfig(config: VibeCheckConfig): Promise<void>;
   getVibeCheckDay(guildId: string, dayKey: string): Promise<VibeCheckDayState | null>;
   upsertVibeCheckDay(state: VibeCheckDayState): Promise<void>;
+
+  // Daily Turkish Wordle
+  getWordleConfig(guildId: string): Promise<WordleConfig | null>;
+  upsertWordleConfig(config: WordleConfig): Promise<void>;
+  getWordlePlay(guildId: string, dayKey: string, userId: string): Promise<WordlePlay | null>;
+  upsertWordlePlay(play: WordlePlay): Promise<void>;
+  getWordleDayPlays(guildId: string, dayKey: string): Promise<WordlePlay[]>;
+  getWordleUserPlays(guildId: string, userId: string, limit?: number): Promise<WordlePlay[]>;
 
   close(): Promise<void>;
 }

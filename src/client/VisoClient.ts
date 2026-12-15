@@ -11,6 +11,7 @@ import type { StarboardService } from '../services/starboardService.js';
 import type { VibeCheckService } from '../services/vibeCheckService.js';
 import type { VoiceActivityService } from '../services/voiceActivityService.js';
 import type { WeeklyChampionsService } from '../services/weeklyChampionsService.js';
+import type { WordleService } from '../services/wordleService.js';
 import type { AnyBotCommand } from '../types/command.js';
 
 export class VisoClient extends Client {
@@ -28,6 +29,7 @@ export class VisoClient extends Client {
   public readonly gazette: GazetteService;
   public readonly blindBuddy: BlindBuddyService;
   public readonly vibeCheck: VibeCheckService;
+  public readonly wordle: WordleService;
 
   constructor(
     options: ClientOptions,
@@ -43,6 +45,7 @@ export class VisoClient extends Client {
     gazette: GazetteService,
     blindBuddy: BlindBuddyService,
     vibeCheck: VibeCheckService,
+    wordle: WordleService,
   ) {
     super(options);
     this.engagement = engagement;
@@ -57,5 +60,6 @@ export class VisoClient extends Client {
     this.gazette = gazette;
     this.blindBuddy = blindBuddy;
     this.vibeCheck = vibeCheck;
+    this.wordle = wordle;
   }
 }

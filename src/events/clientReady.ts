@@ -16,6 +16,7 @@ const PRESENCE_ROTATION = [
   '/mağaza • Visored Star & Özel Rol',
   '/eslesme • Haftalık Eşleşme',
   '/vibe • Akşam Vibe Check',
+  '/wordle • Günlük Türkçe Wordle',
 ] as const;
 
 export const clientReadyEvent: BotEvent<Events.ClientReady> = {
@@ -72,6 +73,7 @@ export const clientReadyEvent: BotEvent<Events.ClientReady> = {
     client.gazette.start(client);
     client.blindBuddy.start(client);
     client.vibeCheck.start(client);
+    client.wordle.start(client);
 
     // #8 Opt-in Daily Streak Reminder (checks every 15 min, fires after 21:30 Europe/Istanbul)
     const runDailyStreakReminderSweep = async () => {

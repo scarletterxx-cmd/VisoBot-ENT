@@ -38,6 +38,9 @@ import type {
   VibeMoodKey,
   WeeklyCategory,
   WeeklyUserStats,
+  WordleConfig,
+  WordlePlay,
+  WordlePlayStatus,
 } from './types.js';
 
 interface UserRow {
@@ -2240,6 +2243,187 @@ export class SqliteRepository implements BotRepository {
         state.updatedAt,
       );
     return Promise.resolve();
+  }
+
+  private mapWordlePlay(row: {
+    guild_id: string;
+    day_key: string;
+    user_id: string;
+    guesses_json: string;
+    status: string;
+    attempts: number;
+    reward_points: number;
+    shared: number;
+    started_at: number;
+    finished_at: number | null;
+    updated_at: number;
+  }): WordlePlay {
+    const status: WordlePlayStatus =
+      row.status === 'won' || row.status === 'lost' ? row.status : 'playing';
+    return {
+      guildId: row.guild_id,
+      dayKey: row.day_key,
+      userId: row.user_id,
+      guesses: parseIdList(row.guesses_json),
+      status,
+      attempts: row.attempts,
+      rewardPoints: row.reward_points,
+      shared: row.shared === 1,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  getWordleConfig(guildId: string): Promise<WordleConfig | null> {
+    const row = this.db.prepare('SELECT * FROM wordle_configs WHERE guild_id = ?').get(guildId) as
+      | {
+          guild_id: string;
+          enabled: number;
+          channel_id: string | null;
+          post_hour: number;
+          base_reward_points: number;
+          last_posted_day: string | null;
+          updated_at: number;
+        }
+      | undefined;
+
+    if (!row) return Promise.resolve(null);
+    return Promise.resolve({
+      guildId: row.guild_id,
+      enabled: row.enabled === 1,
+      channelId: row.channel_id,
+      postHour: row.post_hour,
+      baseRewardPoints: row.base_reward_points,
+      lastPostedDay: row.last_posted_day,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  upsertWordleConfig(config: WordleConfig): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO wordle_configs (
+           guild_id, enabled, channel_id, post_hour, base_reward_points, last_posted_day, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           channel_id = excluded.channel_id,
+           post_hour = excluded.post_hour,
+           base_reward_points = excluded.base_reward_points,
+           last_posted_day = excluded.last_posted_day,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        config.guildId,
+        config.enabled ? 1 : 0,
+        config.channelId,
+        config.postHour,
+        config.baseRewardPoints,
+        config.lastPostedDay,
+        config.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getWordlePlay(guildId: string, dayKey: string, userId: string): Promise<WordlePlay | null> {
+    const row = this.db
+      .prepare('SELECT * FROM wordle_plays WHERE guild_id = ? AND day_key = ? AND user_id = ?')
+      .get(guildId, dayKey, userId) as
+      | {
+          guild_id: string;
+          day_key: string;
+          user_id: string;
+          guesses_json: string;
+          status: string;
+          attempts: number;
+          reward_points: number;
+          shared: number;
+          started_at: number;
+          finished_at: number | null;
+          updated_at: number;
+        }
+      | undefined;
+    return Promise.resolve(row ? this.mapWordlePlay(row) : null);
+  }
+
+  upsertWordlePlay(play: WordlePlay): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO wordle_plays (
+           guild_id, day_key, user_id, guesses_json, status, attempts,
+           reward_points, shared, started_at, finished_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (guild_id, day_key, user_id) DO UPDATE SET
+           guesses_json = excluded.guesses_json,
+           status = excluded.status,
+           attempts = excluded.attempts,
+           reward_points = excluded.reward_points,
+           shared = excluded.shared,
+           finished_at = excluded.finished_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        play.guildId,
+        play.dayKey,
+        play.userId,
+        JSON.stringify(play.guesses),
+        play.status,
+        play.attempts,
+        play.rewardPoints,
+        play.shared ? 1 : 0,
+        play.startedAt,
+        play.finishedAt,
+        play.updatedAt,
+      );
+    return Promise.resolve();
+  }
+
+  getWordleDayPlays(guildId: string, dayKey: string): Promise<WordlePlay[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM wordle_plays
+         WHERE guild_id = ? AND day_key = ?
+         ORDER BY CASE WHEN status = 'won' THEN 0 ELSE 1 END ASC, attempts ASC, COALESCE(finished_at, updated_at) ASC`,
+      )
+      .all(guildId, dayKey) as unknown as Array<{
+      guild_id: string;
+      day_key: string;
+      user_id: string;
+      guesses_json: string;
+      status: string;
+      attempts: number;
+      reward_points: number;
+      shared: number;
+      started_at: number;
+      finished_at: number | null;
+      updated_at: number;
+    }>;
+    return Promise.resolve(rows.map((r) => this.mapWordlePlay(r)));
+  }
+
+  getWordleUserPlays(guildId: string, userId: string, limit = 90): Promise<WordlePlay[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM wordle_plays
+         WHERE guild_id = ? AND user_id = ?
+         ORDER BY day_key DESC
+         LIMIT ?`,
+      )
+      .all(guildId, userId, limit) as unknown as Array<{
+      guild_id: string;
+      day_key: string;
+      user_id: string;
+      guesses_json: string;
+      status: string;
+      attempts: number;
+      reward_points: number;
+      shared: number;
+      started_at: number;
+      finished_at: number | null;
+      updated_at: number;
+    }>;
+    return Promise.resolve(rows.map((r) => this.mapWordlePlay(r)));
   }
 
   close(): Promise<void> {

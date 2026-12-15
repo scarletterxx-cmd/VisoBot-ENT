@@ -327,6 +327,37 @@ CREATE TABLE IF NOT EXISTS vibe_check_days (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (guild_id, day_key)
 );
+
+CREATE TABLE IF NOT EXISTS wordle_configs (
+  guild_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  channel_id TEXT,
+  post_hour INTEGER NOT NULL DEFAULT 9,
+  base_reward_points INTEGER NOT NULL DEFAULT 10,
+  last_posted_day TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wordle_plays (
+  guild_id TEXT NOT NULL,
+  day_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  guesses_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'playing',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  reward_points INTEGER NOT NULL DEFAULT 0,
+  shared INTEGER NOT NULL DEFAULT 0,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (guild_id, day_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_wordle_plays_day
+  ON wordle_plays (guild_id, day_key, status, attempts ASC, finished_at ASC);
+
+CREATE INDEX IF NOT EXISTS idx_wordle_plays_user
+  ON wordle_plays (guild_id, user_id, day_key DESC);
 `;
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {

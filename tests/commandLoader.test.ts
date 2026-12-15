@@ -16,6 +16,7 @@ import { StarboardService } from '../src/services/starboardService.js';
 import { VibeCheckService } from '../src/services/vibeCheckService.js';
 import { VoiceActivityService } from '../src/services/voiceActivityService.js';
 import { WeeklyChampionsService } from '../src/services/weeklyChampionsService.js';
+import { WordleService } from '../src/services/wordleService.js';
 
 describe('loadCommands', () => {
   it('discovers and registers all slash commands on VisoClient', async () => {
@@ -32,6 +33,7 @@ describe('loadCommands', () => {
     const gazette = new GazetteService(repo, engagement);
     const blindBuddy = new BlindBuddyService(repo, engagement);
     const vibeCheck = new VibeCheckService(repo, engagement);
+    const wordle = new WordleService(repo, engagement);
     const client = new VisoClient(
       { intents: [GatewayIntentBits.Guilds] },
       engagement,
@@ -46,11 +48,12 @@ describe('loadCommands', () => {
       gazette,
       blindBuddy,
       vibeCheck,
+      wordle,
     );
 
     const commands = await loadCommands(client);
 
-    expect(commands.length).toBeGreaterThanOrEqual(31);
+    expect(commands.length).toBeGreaterThanOrEqual(33);
     for (const name of [
       'ping',
       'yardım',
@@ -73,6 +76,8 @@ describe('loadCommands', () => {
       'eslesme-ayar',
       'vibe',
       'vibe-ayar',
+      'wordle',
+      'wordle-ayar',
       'oda',
       'oda-ayar',
       'etkinlik',
@@ -100,6 +105,7 @@ describe('loadCommands', () => {
     gazette.dispose();
     blindBuddy.dispose();
     vibeCheck.dispose();
+    wordle.dispose();
     await client.destroy();
     await repo.close();
   });
