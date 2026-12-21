@@ -168,20 +168,15 @@ export function buildRoomControlPanel(
           .setLabel(room.isHidden ? 'Herkese Açık' : 'Gizle')
           .setEmoji('👁️')
           .setStyle(room.isHidden ? ButtonStyle.Primary : ButtonStyle.Secondary),
-        new ButtonBuilder()
-          .setCustomId(`oda:allow:${room.channelId}`)
-          .setLabel('Kullanıcı Ekle')
-          .setEmoji('➕')
-          .setStyle(ButtonStyle.Success),
       ),
     )
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setCustomId(`oda:kick:${room.channelId}`)
-          .setLabel('Kullanıcı Çıkar')
-          .setEmoji('➖')
-          .setStyle(ButtonStyle.Secondary),
+          .setCustomId(`oda:memberlist:${room.channelId}:0:open`)
+          .setLabel(`Kişi Listesi (${room.allowedUserIds.length})`)
+          .setEmoji('📋')
+          .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
           .setCustomId(`oda:banmenu:${room.channelId}`)
           .setLabel('Kullanıcı Engelle')
@@ -286,6 +281,116 @@ export function buildRoomExtendCard(params: {
           .setDisabled(visoPoints < settings.roomPrice30d),
       ),
     );
+}
+
+export const ROOM_MEMBER_LIST_PAGE_SIZE = 8;
+
+export interface RoomMemberListItem {
+  id: string;
+  label: string;
+  inVoice: boolean;
+}
+
+export function buildRoomMemberListCard(params: {
+  room: PrivateRoom;
+  items: RoomMemberListItem[];
+  page: number;
+  notice?: string;
+}): ContainerBuilder {
+  const { room, items, notice } = params;
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / ROOM_MEMBER_LIST_PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(params.page, totalPages - 1));
+  const start = safePage * ROOM_MEMBER_LIST_PAGE_SIZE;
+  const pageItems = items.slice(start, start + ROOM_MEMBER_LIST_PAGE_SIZE);
+
+  const listLines =
+    pageItems.length > 0
+      ? pageItems.map(
+          (item, idx) =>
+            `> **${start + idx + 1}.** <@${item.id}> — \`${item.label}\`${item.inVoice ? ' *(🎧 Odada)*' : ''}`,
+        )
+      : ['> -# Henüz listede özel izinli üye yok. Aşağıdaki menüden üye ekleyebilirsin.'];
+
+  const headerLines = [
+    `### 📋 Özel Oda Kişi Listesi`,
+    `<#${room.channelId}> (\`${room.channelName}\`) odasına özel izinli üyeler`,
+    `> 👥 **Toplam:** \`${total} kişi\`  •  📄 **Sayfa:** \`${safePage + 1} / ${totalPages}\``,
+  ];
+
+  if (notice) {
+    headerLines.push('', notice);
+  }
+
+  const container = new ContainerBuilder()
+    .setAccentColor(UI_COLORS.emerald)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(headerLines.join('\n')))
+    .addSeparatorComponents(sep())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(listLines.join('\n')))
+    .addSeparatorComponents(sep(false))
+    .addActionRowComponents(
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+        new UserSelectMenuBuilder()
+          .setCustomId(`oda-select:list_add:${room.channelId}:${safePage}`)
+          .setPlaceholder('➕ Listeye üye ekle (1–10 kişi seçilebilir)')
+          .setMinValues(1)
+          .setMaxValues(10),
+      ),
+    );
+
+  if (pageItems.length > 0) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`oda-select:list_remove:${room.channelId}:${safePage}`)
+          .setPlaceholder('🗑️ Bu sayfadaki üyelerden sil / odadan çıkar')
+          .setMinValues(1)
+          .setMaxValues(pageItems.length)
+          .addOptions(
+            pageItems.map((item) => ({
+              label: item.label.slice(0, 100),
+              value: item.id,
+              description: item.inVoice
+                ? 'Şu an odada • Silinirse çıkarılır'
+                : 'Listeden sil (özel izni kaldır)',
+              emoji: item.inVoice ? '🎧' : '🗑️',
+            })),
+          ),
+      ),
+    );
+  }
+
+  container
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`oda:memberlist:${room.channelId}:${Math.max(0, safePage - 1)}:prev`)
+          .setLabel('Önceki')
+          .setEmoji('◀️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(safePage <= 0),
+        new ButtonBuilder()
+          .setCustomId(`oda:memberlist:${room.channelId}:${safePage}:refresh`)
+          .setLabel('Yenile')
+          .setEmoji('🔄')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(
+            `oda:memberlist:${room.channelId}:${Math.min(totalPages - 1, safePage + 1)}:next`,
+          )
+          .setLabel('Sonraki')
+          .setEmoji('▶️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(safePage >= totalPages - 1),
+      ),
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Eklenen üyeler odayı görebilir ve kilitli olsa bile katılabilir. Silinen üyenin izni kaldırılır ve odadaysa çıkarılır.',
+      ),
+    );
+
+  return container;
 }
 
 export function buildRoomKickPickerCard(

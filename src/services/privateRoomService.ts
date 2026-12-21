@@ -918,6 +918,82 @@ export class PrivateRoomService {
     return { ok: true, room: await this.saveRoom(nextRoom) };
   }
 
+  async allowUsers(
+    guild: Guild,
+    channelId: string,
+    actorId: string,
+    targetUserIds: string[],
+  ): Promise<
+    | {
+        ok: true;
+        room: PrivateRoom;
+        addedIds: string[];
+        alreadyAllowedIds: string[];
+        skippedIds: string[];
+      }
+    | { ok: false; code: RoomActionErrorCode; message: string }
+  > {
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
+    if (!resolved.ok) return resolved;
+
+    const { room, channel } = resolved.room;
+    const uniqueTargets = Array.from(new Set(targetUserIds));
+    const addedIds: string[] = [];
+    const alreadyAllowedIds: string[] = [];
+    const skippedIds: string[] = [];
+
+    let nextBanned = [...room.bannedUserIds];
+    const nextAllowed = [...room.allowedUserIds];
+
+    for (const targetUserId of uniqueTargets) {
+      if (
+        targetUserId === room.ownerId ||
+        targetUserId === actorId ||
+        isRoomModerator(room, targetUserId)
+      ) {
+        skippedIds.push(targetUserId);
+        continue;
+      }
+
+      if (nextAllowed.includes(targetUserId)) {
+        // Still remove from banned if somehow present
+        if (nextBanned.includes(targetUserId)) {
+          nextBanned = nextBanned.filter((id) => id !== targetUserId);
+        }
+        alreadyAllowedIds.push(targetUserId);
+        continue;
+      }
+
+      nextBanned = nextBanned.filter((id) => id !== targetUserId);
+      nextAllowed.push(targetUserId);
+      addedIds.push(targetUserId);
+    }
+
+    if (addedIds.length === 0 && nextBanned.length === room.bannedUserIds.length) {
+      return { ok: true, room, addedIds, alreadyAllowedIds, skippedIds };
+    }
+
+    const nextRoom: PrivateRoom = {
+      ...room,
+      bannedUserIds: nextBanned,
+      allowedUserIds: nextAllowed,
+    };
+
+    try {
+      await this.syncDiscordOverwrites(channel, nextRoom);
+    } catch (err) {
+      logger.warn({ err, channelId }, 'Failed to batch allow users in room');
+      return {
+        ok: false,
+        code: 'DISCORD_API_ERROR',
+        message: 'Kullanıcılara izin verilirken bir hata oluştu.',
+      };
+    }
+
+    const saved = await this.saveRoom(nextRoom);
+    return { ok: true, room: saved, addedIds, alreadyAllowedIds, skippedIds };
+  }
+
   async kickUser(
     guild: Guild,
     channelId: string,
@@ -972,6 +1048,63 @@ export class PrivateRoomService {
     }
 
     return { ok: true, room: await this.saveRoom(nextRoom) };
+  }
+
+  async removeAllowedUsers(
+    guild: Guild,
+    channelId: string,
+    actorId: string,
+    targetUserIds: string[],
+  ): Promise<
+    | { ok: true; room: PrivateRoom; removedIds: string[]; disconnectedIds: string[] }
+    | { ok: false; code: RoomActionErrorCode; message: string }
+  > {
+    const resolved = await this.resolveAuthorizedVoiceChannel(guild, channelId, actorId, 'manager');
+    if (!resolved.ok) return resolved;
+
+    const { room, channel } = resolved.room;
+    const uniqueTargets = Array.from(new Set(targetUserIds));
+    const removedSet = new Set<string>();
+    const disconnectedIds: string[] = [];
+
+    for (const targetUserId of uniqueTargets) {
+      if (targetUserId === room.ownerId || targetUserId === actorId) continue;
+      if (!isRoomOwner(room, actorId) && isRoomModerator(room, targetUserId)) continue;
+      if (room.allowedUserIds.includes(targetUserId)) {
+        removedSet.add(targetUserId);
+      }
+    }
+
+    if (removedSet.size === 0) {
+      return { ok: true, room, removedIds: [], disconnectedIds: [] };
+    }
+
+    const nextAllowed = room.allowedUserIds.filter((id) => !removedSet.has(id));
+    const nextRoom: PrivateRoom = { ...room, allowedUserIds: nextAllowed };
+    const roleLabel = isRoomOwner(room, actorId) ? 'Oda sahibi' : 'Oda moderatörü';
+
+    try {
+      await this.syncDiscordOverwrites(channel, nextRoom);
+      for (const targetUserId of removedSet) {
+        const member = channel.members.get(targetUserId);
+        if (member) {
+          await member.voice
+            .disconnect(`${roleLabel} (${actorId}) tarafından kişi listesinden silindi`)
+            .catch(() => {});
+          disconnectedIds.push(targetUserId);
+        }
+      }
+    } catch (err) {
+      logger.warn({ err, channelId }, 'Failed to batch remove allowed users from room');
+      return {
+        ok: false,
+        code: 'DISCORD_API_ERROR',
+        message: 'Üyeler listeden silinirken bir hata oluştu.',
+      };
+    }
+
+    const saved = await this.saveRoom(nextRoom);
+    return { ok: true, room: saved, removedIds: Array.from(removedSet), disconnectedIds };
   }
 
   async banUser(

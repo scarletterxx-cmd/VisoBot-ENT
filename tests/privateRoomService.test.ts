@@ -19,6 +19,13 @@ function createMockGuild() {
       name: string;
       userLimit: number;
       client: { user: { id: string } };
+      members: Map<
+        string,
+        {
+          id: string;
+          voice: { disconnect: ReturnType<typeof vi.fn> };
+        }
+      >;
       permissionsFor: () => { has: () => boolean };
       setName: ReturnType<typeof vi.fn>;
       setUserLimit: ReturnType<typeof vi.fn>;
@@ -84,6 +91,7 @@ function createMockGuild() {
           name: opts.name,
           userLimit: 0,
           client: { user: { id: BOT_ID } },
+          members: new Map(),
           permissionsFor: () => ({ has: () => true }),
           setName: vi.fn((newName: string) => {
             vc.name = newName;
@@ -402,5 +410,64 @@ describe('PrivateRoomService', () => {
     const bannedMod2 = await rooms.banUser(guild, channelId, 'owner1', 'mod2');
     expect(bannedMod2.ok && bannedMod2.room.moderatorUserIds).toEqual([]);
     expect(bannedMod2.ok && bannedMod2.room.bannedUserIds).toContain('mod2');
+  });
+
+  it('batch-adds and batch-removes users via the room member list and disconnects active voice users', async () => {
+    const { engagement, rooms } = setup();
+    const { guild, ensureMockMember, voiceChannels } = createMockGuild();
+
+    await engagement.updateGuildSettings(GUILD_ID, { roomCategoryId: CATEGORY_ID });
+    await engagement.adjustTestStats(GUILD_ID, 'owner1', { repDelta: 10, pointsDelta: 500 });
+
+    const created = await rooms.purchaseAndCreateRoom({
+      guild,
+      ownerId: 'owner1',
+      ownerUsername: 'Owner',
+      days: 7,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const channelId = created.room.channelId;
+
+    await rooms.addModerator(guild, channelId, 'owner1', 'mod1');
+
+    // Batch add: u1, u2, u3 added; owner1 & mod1 skipped
+    const batchAdd = await rooms.allowUsers(guild, channelId, 'owner1', [
+      'u1',
+      'u2',
+      'u3',
+      'owner1',
+      'mod1',
+      'u1',
+    ]);
+    expect(batchAdd.ok).toBe(true);
+    if (!batchAdd.ok) return;
+    expect(batchAdd.addedIds).toEqual(['u1', 'u2', 'u3']);
+    expect(batchAdd.skippedIds).toEqual(['owner1', 'mod1']);
+    expect(batchAdd.room.allowedUserIds).toEqual(['u1', 'u2', 'u3']);
+
+    // Adding an already-allowed user reports alreadyAllowedIds
+    const repeatAdd = await rooms.allowUsers(guild, channelId, 'owner1', ['u2', 'u4']);
+    expect(repeatAdd.ok).toBe(true);
+    if (!repeatAdd.ok) return;
+    expect(repeatAdd.alreadyAllowedIds).toEqual(['u2']);
+    expect(repeatAdd.addedIds).toEqual(['u4']);
+
+    // Put u2 in the voice channel, then batch remove u1 & u2
+    const u2Member = ensureMockMember('u2');
+    const vc = voiceChannels.get(channelId)!;
+    vc.members.set('u2', u2Member);
+
+    const batchRemove = await rooms.removeAllowedUsers(guild, channelId, 'owner1', [
+      'u1',
+      'u2',
+      'owner1',
+    ]);
+    expect(batchRemove.ok).toBe(true);
+    if (!batchRemove.ok) return;
+    expect(batchRemove.removedIds).toEqual(['u1', 'u2']);
+    expect(batchRemove.disconnectedIds).toEqual(['u2']);
+    expect(u2Member.voice.disconnect).toHaveBeenCalledTimes(1);
+    expect(batchRemove.room.allowedUserIds).toEqual(['u3', 'u4']);
   });
 });

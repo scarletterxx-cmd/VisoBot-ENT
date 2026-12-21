@@ -33,9 +33,11 @@ import {
   buildRoomExtendCard,
   buildRoomKickPickerCard,
   buildRoomKnockPickerCard,
+  buildRoomMemberListCard,
   buildRoomModeratorPickerCard,
   buildRoomShopCard,
   buildRoomUserSelectCard,
+  type RoomMemberListItem,
 } from '../utils/roomUi.js';
 import { buildInfoCard, UI_COLORS, v2Payload } from '../utils/ui.js';
 
@@ -79,6 +81,35 @@ async function fetchRoomMemberCount(
   if (!guild) return undefined;
   const ch = await guild.channels.fetch(channelId).catch(() => null);
   return ch && ch.type === ChannelType.GuildVoice ? ch.members.size : undefined;
+}
+
+async function resolveRoomMemberListItems(
+  client: VisoClient,
+  guild: Guild,
+  room: PrivateRoom,
+): Promise<RoomMemberListItem[]> {
+  const ch = await guild.channels.fetch(room.channelId).catch(() => null);
+  const inVoiceIds =
+    ch && ch.type === ChannelType.GuildVoice ? new Set(ch.members.keys()) : new Set<string>();
+
+  return Promise.all(
+    room.allowedUserIds.map(async (uid) => {
+      const cachedMember = guild.members.cache.get(uid);
+      if (cachedMember) {
+        return {
+          id: uid,
+          label: escapeMarkdown(cachedMember.displayName),
+          inVoice: inVoiceIds.has(uid),
+        };
+      }
+      const user = await client.users.fetch(uid).catch(() => null);
+      return {
+        id: uid,
+        label: user ? escapeMarkdown(user.displayName || user.username) : `Üye (${uid.slice(-4)})`,
+        inVoice: inVoiceIds.has(uid),
+      };
+    }),
+  );
 }
 
 async function ensureRoomAccessForInteraction(
@@ -370,6 +401,20 @@ export async function handleRoomButton(interaction: ButtonInteraction): Promise<
     await syncPanelsAfterMutation(interaction, res, 'Görünürlük durumu güncellendi.', {
       updateMessageInPlace: true,
     });
+    return true;
+  }
+
+  if (action === 'memberlist') {
+    const rawPage = Number(parts[3] ?? 0);
+    const page = Number.isInteger(rawPage) && rawPage >= 0 ? rawPage : 0;
+    const mode = parts[4] ?? 'open';
+    const items = await resolveRoomMemberListItems(client, interaction.guild, room);
+    const card = buildRoomMemberListCard({ room, items, page });
+    if (mode === 'open') {
+      await interaction.reply(v2Payload(card, true));
+    } else {
+      await interaction.update({ components: [card] });
+    }
     return true;
   }
 
@@ -666,7 +711,7 @@ export async function handleRoomSelectMenu(
     return true;
   }
 
-  const [namespace, action, channelId] = interaction.customId.split(':');
+  const [namespace, action, channelId, extraArg] = interaction.customId.split(':');
   if (namespace !== 'oda-select') return false;
 
   if (!interaction.inGuild() || !interaction.guild || !channelId || !action) return true;
@@ -674,10 +719,90 @@ export async function handleRoomSelectMenu(
   const room = await ensureRoomAccessForInteraction(interaction, channelId, requiredAccess);
   if (!room) return true;
 
+  const client = interaction.client as VisoClient;
+
+  if (action === 'list_add') {
+    const rawPage = Number(extraArg ?? 0);
+    const page = Number.isInteger(rawPage) && rawPage >= 0 ? rawPage : 0;
+    const res = await client.rooms.allowUsers(
+      interaction.guild,
+      room.channelId,
+      interaction.user.id,
+      interaction.values,
+    );
+    if (!res.ok) {
+      await replyRoomError(interaction, res.message);
+      return true;
+    }
+
+    const noticeParts: string[] = [];
+    if (res.addedIds.length > 0) {
+      noticeParts.push(`✅ **${res.addedIds.length} üye** listeye eklendi.`);
+    }
+    if (res.alreadyAllowedIds.length > 0) {
+      noticeParts.push(`ℹ️ ${res.alreadyAllowedIds.length} üye zaten listedeydi.`);
+    }
+    if (res.skippedIds.length > 0) {
+      noticeParts.push(`⚠️ ${res.skippedIds.length} üye (sahip/moderatör) atlandı.`);
+    }
+
+    const [items, owner] = await Promise.all([
+      resolveRoomMemberListItems(client, interaction.guild, res.room),
+      client.users.fetch(res.room.ownerId).catch(() => null),
+    ]);
+    await refreshControlPanelMessage(client, res.room, owner?.displayAvatarURL());
+    await interaction.update({
+      components: [
+        buildRoomMemberListCard({
+          room: res.room,
+          items,
+          page,
+          ...(noticeParts.length > 0 ? { notice: noticeParts.join('  •  ') } : {}),
+        }),
+      ],
+    });
+    return true;
+  }
+
+  if (action === 'list_remove') {
+    const rawPage = Number(extraArg ?? 0);
+    const page = Number.isInteger(rawPage) && rawPage >= 0 ? rawPage : 0;
+    const res = await client.rooms.removeAllowedUsers(
+      interaction.guild,
+      room.channelId,
+      interaction.user.id,
+      interaction.values,
+    );
+    if (!res.ok) {
+      await replyRoomError(interaction, res.message);
+      return true;
+    }
+
+    const notice =
+      res.removedIds.length > 0
+        ? `🗑️ **${res.removedIds.length} üye** listeden silindi${res.disconnectedIds.length > 0 ? ` (${res.disconnectedIds.length} kişi odadan çıkarıldı)` : ''}.`
+        : 'ℹ️ Seçilen üyeler listeden silinemedi veya zaten listede değildi.';
+
+    const [items, owner] = await Promise.all([
+      resolveRoomMemberListItems(client, interaction.guild, res.room),
+      client.users.fetch(res.room.ownerId).catch(() => null),
+    ]);
+    await refreshControlPanelMessage(client, res.room, owner?.displayAvatarURL());
+    await interaction.update({
+      components: [
+        buildRoomMemberListCard({
+          room: res.room,
+          items,
+          page,
+          notice,
+        }),
+      ],
+    });
+    return true;
+  }
+
   const targetUserId = interaction.values[0];
   if (!targetUserId) return true;
-
-  const client = interaction.client as VisoClient;
 
   if (action === 'allow') {
     const res = await client.rooms.allowUser(
