@@ -43,6 +43,7 @@ import { logger } from '../utils/logger.js';
 import {
   launchRandomEventRound,
   rescheduleGuildNumberGuess,
+  resetUnansweredEventStreak,
 } from '../utils/numberGuessDispatcher.js';
 import { renderUserProfileCard } from '../utils/profileBuilder.js';
 import { buildShopCard } from '../utils/shopUi.js';
@@ -354,6 +355,7 @@ async function handleButtonInteraction(interaction: ButtonInteraction): Promise<
       return;
     }
 
+    resetUnansweredEventStreak(interaction.guildId, interaction.channelId);
     void client.weekly.recordEventWin(interaction.guildId, interaction.user.id).catch(() => {});
     const combo = await client.quickEvents.recordEventWinStreak(
       interaction.guildId,

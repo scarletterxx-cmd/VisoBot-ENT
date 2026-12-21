@@ -4,7 +4,12 @@ import { createDatabase } from '../src/db/database.js';
 import { SqliteRepository } from '../src/db/sqliteRepository.js';
 import { EngagementService } from '../src/services/engagementService.js';
 import { QuickEventService } from '../src/services/quickEventService.js';
-import { isWithinQuietHours } from '../src/utils/numberGuessDispatcher.js';
+import type { VisoClient } from '../src/client/VisoClient.js';
+import {
+  isWithinQuietHours,
+  recordUnansweredEventAndMaybeCleanup,
+  resetUnansweredEventStreak,
+} from '../src/utils/numberGuessDispatcher.js';
 
 const GUILD_ID = 'guild-events';
 const CHANNEL_ID = 'ch-events';
@@ -236,5 +241,65 @@ describe('QuickEventService', () => {
     expect(isWithinQuietHours(23, 23, 7)).toBe(true);
     expect(isWithinQuietHours(3, 23, 7)).toBe(true);
     expect(isWithinQuietHours(7, 23, 7)).toBe(false);
+  });
+
+  it('deletes tracked event messages after 3 consecutive unanswered rounds and resets on win', async () => {
+    const deleteMock = vi.fn(() => Promise.resolve());
+    const mockClient = {
+      channels: {
+        fetch: vi.fn(() =>
+          Promise.resolve({
+            isTextBased: () => true,
+            messages: { delete: deleteMock },
+          }),
+        ),
+      },
+    } as unknown as VisoClient;
+
+    resetUnansweredEventStreak(GUILD_ID, CHANNEL_ID);
+
+    const r1 = await recordUnansweredEventAndMaybeCleanup(mockClient, GUILD_ID, CHANNEL_ID, [
+      'm1',
+      'm2',
+    ]);
+    expect(r1).toEqual({ cleaned: false, deletedCount: 0 });
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    const r2 = await recordUnansweredEventAndMaybeCleanup(mockClient, GUILD_ID, CHANNEL_ID, [
+      'm3',
+      'm4',
+    ]);
+    expect(r2).toEqual({ cleaned: false, deletedCount: 0 });
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    // Reset simulates someone winning before the 3rd timeout
+    resetUnansweredEventStreak(GUILD_ID, CHANNEL_ID);
+
+    const afterReset1 = await recordUnansweredEventAndMaybeCleanup(
+      mockClient,
+      GUILD_ID,
+      CHANNEL_ID,
+      ['a1'],
+    );
+    const afterReset2 = await recordUnansweredEventAndMaybeCleanup(
+      mockClient,
+      GUILD_ID,
+      CHANNEL_ID,
+      ['a2', 'a3'],
+    );
+    expect(afterReset1.cleaned).toBe(false);
+    expect(afterReset2.cleaned).toBe(false);
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    // 3rd consecutive unanswered event deletes all messages from those 3 events
+    const afterReset3 = await recordUnansweredEventAndMaybeCleanup(
+      mockClient,
+      GUILD_ID,
+      CHANNEL_ID,
+      ['a4', 'a5'],
+    );
+    expect(afterReset3).toEqual({ cleaned: true, deletedCount: 5 });
+    expect(deleteMock).toHaveBeenCalledTimes(5);
+    expect(deleteMock.mock.calls.map((c) => c[0])).toEqual(['a1', 'a2', 'a3', 'a4', 'a5']);
   });
 });

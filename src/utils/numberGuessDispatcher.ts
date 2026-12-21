@@ -14,6 +14,59 @@ import { logger } from './logger.js';
 import { getZonedWeekContext } from './time.js';
 import { v2Payload } from './ui.js';
 
+const UNANSWERED_CLEANUP_THRESHOLD = 3;
+
+interface UnansweredEventRecord {
+  count: number;
+  messageIds: string[];
+}
+
+const unansweredByChannel = new Map<string, UnansweredEventRecord>();
+
+function unansweredChannelKey(guildId: string, channelId: string): string {
+  return `${guildId}:${channelId}`;
+}
+
+export function resetUnansweredEventStreak(guildId: string, channelId: string): void {
+  unansweredByChannel.delete(unansweredChannelKey(guildId, channelId));
+}
+
+export async function recordUnansweredEventAndMaybeCleanup(
+  client: VisoClient,
+  guildId: string,
+  channelId: string,
+  messageIds: string[],
+): Promise<{ cleaned: boolean; deletedCount: number }> {
+  const key = unansweredChannelKey(guildId, channelId);
+  const current = unansweredByChannel.get(key) ?? { count: 0, messageIds: [] };
+  const nextCount = current.count + 1;
+  const nextIds = [...current.messageIds, ...messageIds.filter(Boolean)];
+
+  if (nextCount < UNANSWERED_CLEANUP_THRESHOLD) {
+    unansweredByChannel.set(key, { count: nextCount, messageIds: nextIds });
+    return { cleaned: false, deletedCount: 0 };
+  }
+
+  unansweredByChannel.delete(key);
+  let deletedCount = 0;
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (channel && channel.isTextBased() && 'messages' in channel) {
+    for (const msgId of nextIds) {
+      const ok = await channel.messages
+        .delete(msgId)
+        .then(() => true)
+        .catch(() => false);
+      if (ok) deletedCount += 1;
+    }
+  }
+
+  logger.info(
+    { guildId, channelId, deletedCount, trackedCount: nextIds.length },
+    'Deleted messages from 3 consecutive unanswered events',
+  );
+  return { cleaned: true, deletedCount };
+}
+
 export function isWithinQuietHours(hour: number, startHour: number, endHour: number): boolean {
   if (startHour === endHour) return false;
   if (startHour < endHour) {
@@ -75,6 +128,8 @@ export async function launchNumberGuessRound(
     };
   }
 
+  const roundMessageIds: string[] = [];
+
   const started = client.numberGuess.startRound({
     guildId,
     channelId,
@@ -87,9 +142,14 @@ export async function launchNumberGuessRound(
         secret: round.secret,
         attempts: round.attempts,
       });
-      void channel.send(v2Payload(timeoutCard)).catch((err: unknown) => {
-        logger.warn({ err, channelId }, 'Failed to send number guess timeout card');
-      });
+      void (async () => {
+        const timeoutMsg = await channel.send(v2Payload(timeoutCard)).catch((err: unknown) => {
+          logger.warn({ err, channelId }, 'Failed to send number guess timeout card');
+          return null;
+        });
+        if (timeoutMsg) roundMessageIds.push(timeoutMsg.id);
+        await recordUnansweredEventAndMaybeCleanup(client, guildId, channelId, roundMessageIds);
+      })();
     },
   });
 
@@ -106,7 +166,7 @@ export async function launchNumberGuessRound(
   const effectiveRoleId = (overrides?.mentionRole ?? true) ? settings.eventRoleId : null;
 
   try {
-    await channel.send({
+    const startMsg = await channel.send({
       ...v2Payload(
         buildNumberGuessStartCard({
           min: started.round.min,
@@ -122,6 +182,7 @@ export async function launchNumberGuessRound(
         ? { parse: [], roles: [effectiveRoleId] }
         : { parse: [], users: [], roles: [] },
     });
+    roundMessageIds.push(startMsg.id);
   } catch (err) {
     logger.warn({ err, channelId }, 'Failed to post number guess start card');
     return {
@@ -176,6 +237,7 @@ export async function launchQuickEventRound(
 
   const effectiveRoleId = (overrides?.mentionRole ?? true) ? settings.eventRoleId : null;
   let startMessagePromise: Promise<Message | null> | null = null;
+  const roundMessageIds: string[] = [];
 
   const started = client.quickEvents.startRound({
     guildId,
@@ -190,9 +252,14 @@ export async function launchQuickEventRound(
         hintText,
         endsAtMs: round.endsAtMs,
       });
-      void channel.send(v2Payload(hintCard)).catch((err: unknown) => {
-        logger.debug({ err, channelId }, 'Failed to send scramble hint card');
-      });
+      void channel
+        .send(v2Payload(hintCard))
+        .then((msg) => {
+          roundMessageIds.push(msg.id);
+        })
+        .catch((err: unknown) => {
+          logger.debug({ err, channelId }, 'Failed to send scramble hint card');
+        });
     },
     onTimeout: (round) => {
       void (async () => {
@@ -213,9 +280,12 @@ export async function launchQuickEventRound(
           }
         }
         const timeoutCard = buildQuickEventTimeoutCard(round);
-        await channel.send(v2Payload(timeoutCard)).catch((err: unknown) => {
+        const timeoutMsg = await channel.send(v2Payload(timeoutCard)).catch((err: unknown) => {
           logger.warn({ err, channelId }, 'Failed to send quick event timeout card');
+          return null;
         });
+        if (timeoutMsg) roundMessageIds.push(timeoutMsg.id);
+        await recordUnansweredEventAndMaybeCleanup(client, guildId, channelId, roundMessageIds);
       })();
     },
   });
@@ -252,6 +322,7 @@ export async function launchQuickEventRound(
         message: `<#${channelId}> kanalına etkinlik mesajı gönderilemedi; bot yetkilerini kontrol et.`,
       };
     }
+    roundMessageIds.push(sent.id);
   } catch (err) {
     logger.warn({ err, channelId }, 'Failed to post quick event start card');
     return {
@@ -303,22 +374,6 @@ export async function rescheduleGuildNumberGuess(
       if (isWithinQuietHours(hour, latest.eventQuietStartHour, latest.eventQuietEndHour)) {
         logger.debug({ guildId: targetGuildId, hour }, 'Skipping auto event during quiet hours');
         return;
-      }
-    }
-
-    // #30 Dead-channel guard: skip if the latest message in the event channel is already from a bot
-    if (latest.eventRequireActivity) {
-      const channel = await client.channels.fetch(latest.eventChannelId).catch(() => null);
-      if (channel && channel.isTextBased() && 'messages' in channel) {
-        const recent = await channel.messages.fetch({ limit: 1 }).catch(() => null);
-        const lastMsg = recent?.first();
-        if (lastMsg && lastMsg.author.bot) {
-          logger.debug(
-            { guildId: targetGuildId, channelId: latest.eventChannelId },
-            'Skipping auto event because channel has no human messages since last bot post',
-          );
-          return;
-        }
       }
     }
 

@@ -4,6 +4,7 @@ import { ECONOMY_CONFIG } from '../config/economy.js';
 import type { BotEvent } from '../types/command.js';
 import { buildNumberGuessWinCard, buildQuickEventWinCard } from '../utils/eventUi.js';
 import { logger } from '../utils/logger.js';
+import { resetUnansweredEventStreak } from '../utils/numberGuessDispatcher.js';
 import { dispatchRepLog } from '../utils/repLog.js';
 import { parseRepReply } from '../utils/repParser.js';
 import { formatDurationTr } from '../utils/time.js';
@@ -68,6 +69,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     });
 
     if (guessOutcome.type === 'won') {
+      resetUnansweredEventStreak(message.guildId, message.channelId);
       void client.weekly.recordEventWin(message.guildId, message.author.id).catch(() => {});
       const combo = await client.quickEvents.recordEventWinStreak(
         message.guildId,
@@ -102,6 +104,7 @@ export const messageCreateEvent: BotEvent<Events.MessageCreate> = {
     });
 
     if (quickOutcome.type === 'won') {
+      resetUnansweredEventStreak(message.guildId, message.channelId);
       void client.weekly.recordEventWin(message.guildId, message.author.id).catch(() => {});
       const combo = await client.quickEvents.recordEventWinStreak(
         message.guildId,
